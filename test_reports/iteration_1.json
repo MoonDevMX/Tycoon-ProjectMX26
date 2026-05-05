@@ -1,0 +1,40 @@
+{
+  "summary": "Tested Tinseltown Tycoon frontend. Home, Setup, Dashboard (stats, sim-week, sim-multi-weeks), AsyncStorage persistence (continue-btn) all work. CRITICAL BLOCKER: /create-movie route crashes with red error 'Cannot read properties of null (reading kind)' on initial render, preventing ALL downstream flows (movie creation, release, Movies list detail, franchises, sequel, crossover, rivals license).",
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/create-movie.tsx", "issue": "Uncaught TypeError: Cannot read properties of null (reading 'kind'). Picker Modal renders children even when visible=false on react-native-web, so `picker!.kind` (line 111, 117-120) dereferences null on initial mount. Also `cast[picker.idx!].role` on line 77 is evaluated when picker is null.", "testID": "create-movie-btn -> /create-movie", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "Create Movie -> Release -> Movie Detail -> Sequel -> Franchise -> Rival Crossover", "issue": "Entire downstream flow unreachable due to create-movie crash", "affected_testIDs": ["pick-writer","pick-director","pick-cast-0..3","confirm-create-btn","movies-btn","create-sequel-btn","crossover-pick","franchises-btn","make-Sequel","make-Prequel","make-Spinoff","make-Crossover","rivals-btn","rival-fr-*","license-crossover-btn"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "create-movie.tsx Picker Modal", "issue": "Modal children are always rendered on web; any non-null-safe access (picker!) inside Modal body will throw. Must gate entire Modal body with `picker && (...)`."}
+    ]
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "passing_flows": [
+    "Home screen: TINSELTOWN TYCOON title, new-game-btn render",
+    "Setup: studio-name-input default 'Luna Productions', logo-0..7 render, logo-2 selectable, start-game-btn navigates to /dashboard",
+    "Dashboard: stat-releases=0, stat-awards=0, stat-bo=0.0 B, stat-cash=0.5 B",
+    "sim-week-btn: advances week",
+    "sim-multi-btn opens modal, sim-4-weeks advances 4 weeks",
+    "AsyncStorage persistence: continue-btn and reset-btn appear after save, survive reload"
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "FIX app/create-movie.tsx Picker: wrap entire Modal body in `{picker && (<View>...</View>)}` so no picker!.* runs when picker is null. My attempted patch wrapped the outer View in a ternary but the same error persists after expo restart — likely additional non-null assertions need guarding. Review lines 77 (cast[picker.idx!]), 111 (picker!.kind), 117-121 (picker!.kind / picker!.idx!). Safer: return early with `if (!picker) return null;` before the Modal body, or use a separate PickerModal component rendered only when picker is truthy.",
+    "Re-run full flow after fix: create movie -> sim weeks till release -> open Movies -> open detail -> CREATE SEQUEL -> Franchises -> Rivals -> Talent."
+  ],
+  "critical_code_review_comments": [
+    "create-movie.tsx uses multiple non-null assertions (picker!) inside Modal body that executes unconditionally on web; this is a latent bug pattern.",
+    "Consider extracting Picker into its own component rendered only when open, eliminating the need for non-null assertions."
+  ],
+  "updated_files": ["/app/frontend/app/create-movie.tsx (attempted partial fix; did NOT resolve the crash — main agent must fully refactor the Picker)"],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "~35% (7/20 flows verified; 13 blocked by create-movie crash)"},
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend not tested per request. Frontend URL: https://mobile-approve.preview.emergentagent.com. After main agent fixes create-movie Picker, retest full movie creation -> release -> sequel -> franchise -> rival license -> talent detail flow. Home/Setup/Dashboard/Sim/Persistence already verified working.",
+  "rca_of_issue": "ROOT CAUSE: In app/create-movie.tsx line 71-139, the Picker Modal is declared with `visible={!!picker}` but on react-native-web the Modal's children are rendered to the DOM even when visible is false. Inside the Modal body, several non-null assertions such as `picker!.kind` (L111), `picker!.idx!` (L111,120), and `cast[picker.idx!]` (L77) execute on initial mount when picker is null, throwing 'Cannot read properties of null (reading kind)'. REPRODUCTION: Start New Studio -> tap Create New Movie -> red error screen. MITIGATION: Gate the whole Modal body with `picker && (...)` OR early-return inside the Picker render; my partial wrap did not take effect (possibly bundle cache or residual picker! reads remain). Recommended: extract <PickerModal picker={picker} .../> and render only when picker truthy."
+}
