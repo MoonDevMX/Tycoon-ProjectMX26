@@ -1,75 +1,76 @@
 # Tinseltown Tycoon — PRD
 
+## Iteration 3 Updates (Latest)
+- **Color = TALENT CHEMISTRY** (not audience-tied). Color trait now scores pairwise matches across writer + director + cast — same color = chemistry bonus, up to +40% opening BO. Audience demographics still stored for future evolution but no longer drive the bonus.
+- **All 4 brand types switchable**: brand selector chip row on /create-movie (Sequel / Prequel / Spinoff / Crossover) when a franchise is preset. Plus existing entry points: franchise screen has 4 buttons; movie detail Create Sequel; rivals screen License Crossover.
+- **Procedural portraits**: Talents now have hairStyle (short/long/curly/wavy/buzz/bun/bald) + facialHair (none/mustache/goatee/beard/stubble) randomized at generation. Avatar component renders all variants offline.
+- **Negotiation acceptance feedback**: each cast slot shows live probability + verbal reason (Eager / Will accept / Considering / Reluctant / Will reject) based on offer vs talent's expected pay and fame pickiness.
+- **Contract types per cast**: Single (×1.0 cost) / 3-Pack (×2.6) / 5-Year (×4.5). Bigger contracts cost more upfront but lock the talent for future films.
+- **Crossover own franchises**: crossover picker includes player's own + rivals'. Only rival licenses charge a fee (popularity × 0.5M).
+
 ## Vision
-A Box Office Sim-inspired movie studio simulator with deeper franchise mechanics, evolving talent, audience color compatibility, and AI rival studios that produce their own movies. Inspired by Box Office Sim (Jaco), The Movies (Lionhead), and Hollywood Animal.
+Box Office Sim-style movie studio simulator with deeper franchise, talent, and AI-rival mechanics. Inspired by Box Office Sim (Jaco), The Movies (Lionhead), Hollywood Animal.
 
 ## Platform
 - Expo (React Native) + expo-router
 - Single-player, AsyncStorage local save (key `tinseltown_save_v2`)
-- Backend stub at /api (unused — game runs fully offline)
 
-## Calendar System
-- 48 weeks/year, 12 months × 4 weeks ("Jan W1" display)
-- 7 holidays with BO multipliers: Valentines, Easter, Memorial Day, Summer, Halloween, Thanksgiving, Christmas
-- Genre-specific holiday bonuses (e.g. Horror gets the Halloween boost)
+## Calendar
+- 48 weeks/year, 12 months × 4 weeks ("Jan W1, Year 1")
+- 7 holidays with BO multipliers (Valentines/Easter/Memorial Day/Summer/Halloween/Thanksgiving/Christmas)
 
 ## Studio Setup
-- Choose name, logo (8 options), and starting treasury (500M / 1B / 2B / 5B / 10B with tier tags)
+- Studio name + logo (8 options) + starting treasury (500M / 1B / 2B / 5B / 10B with tier tags)
 
-## Movie Creation Flow
-- Brand: Original / Sequel / Prequel / Spinoff / Crossover
-- Custom movie title + custom franchise name (or auto-generate)
+## Movie Creation
+- 5 brands: Original / Sequel / Prequel / Spinoff / Crossover (with brand selector chips)
+- Custom title + custom franchise name (optional, auto-generates otherwise)
 - Type, Genre, Plot Arc (Vonnegut shapes), Rating, Runtime, Marketing budget
 - Crew: Writer + Director + 4 Cast (Lead M/F + Support M/F)
-- **Deal types per cast member:** Actor-favored (+40% pay, 6% BO) / Middle (1×, 2.5% BO) / Studio-favored (-30% pay, flat)
-- Crossover franchise picker (own + license rivals'  franchises with fee = popularity × 0.5M)
-- Live compatibility panel: Audience Color Match %, Holiday bonus preview, Fatigue Risk warning
+- Per-cast: Deal type (Actor-favored / Middle / Studio-favored) + Contract kind (Single / 3-Pack / 5-Year)
+- Live negotiation acceptance probability per cast
+- Crossover picker (own franchises + licensed rivals')
 
-## Color Compatibility System
+## Talent Chemistry System
 - 5 colors: red, blue, gold, purple, green
-- Each talent has a color trait
-- 5 audience demographics: Male/Female 18-35, Male/Female 36-55, Family — each prefers a color + genre set
-- Cast color match → +up to 45% opening BO bonus, weighted by demographic share
-- Genre also has a natural color affinity (Action=red, Sci-Fi=blue, Comedy=gold, etc.)
+- Each talent has color trait randomly assigned
+- Pairwise color matches across writer+director+cast → chemistry bonus
+- Visualized as colored dots in compatibility panel
+
+## Talent Portraits (Procedural)
+- 7 hair styles, 9 hair colors, 7 skin tones, 5 facial-hair variants
+- Renders entirely offline using React Native View shapes
 
 ## Franchise Mechanics
-- Sequel multiplier 1+pop×0.7, Prequel ×0.55, Spinoff ×0.4, Crossover ×0.85
+- Sequel ×1+pop·0.7 / Prequel ×0.55 / Spinoff ×0.4 / Crossover ×0.85
 - Crossover stacks +0.35 per linked franchise's popularity
-- **Fatigue penalty:** sequels/prequels/spinoffs released within 48 weeks of franchise's last release suffer up to -30% BO + critic hit
-- Popularity grows with critic score (≥80 → +6, ≥65 → +3, else –2)
+- Fatigue penalty: same-franchise release within 48 weeks → up to -30% BO + critic hit
+- Popularity grows with critic score
 
-## Talent Lifecycle (Dynamic Evolution)
-- Each talent has age, skill, fame, color trait, salary, growth log
-- Performance-based growth: Critic ≥85 → fame +4 / skill +1; ≥70 → fame +2; <55 → fame –2
-- Salary recalibrates upward with fame; franchise rehires bump asking price
-- **Retirement**: between ages 70–80, increasing chance per year. Forced retirement at 80. Replacement (24-32yo) auto-generated.
+## Talent Lifecycle
+- Age, retirement (70-80) with auto-replacement
+- Skill/fame/salary growth tied to box office success
 
 ## AI Rival Studios
-- 5 AI studios with their own franchises
-- ~16% chance per week to start a new production (sequel-biased if owns franchises)
-- Use the same talent pool with deal-aware salaries
-- Compete for box office; their releases appear in news feed
+- 5 rivals with their own franchises
+- ~16% chance/week to start new productions
+- Sequel-biased on owned franchises
+- Compete in news feed
 
 ## Movie Detail Page
-- Critic + total BO neon cards, studio pill
-- Modifier badges: +X% Color, +Y% Holiday, -Z% Fatigue
-- Full info grid (Plot, Type, Genre, Plot Arc, Rating, Runtime, Brand, Crossover list)
-- **Box Office Performance**: Budget, Marketing, Total BO, Profit (with %)
-- **Weekly Run** bar chart (W1..W12 with green opening + cyan tail)
-- Writer/Director/Cast person cards with color dot, age, skill/fame, films, total BO
-- CREATE SEQUEL button (own movies only)
+- Critic + total BO neon cards
+- Modifier badges: +X% Cast Chemistry, +Y% Holiday, -Z% Fatigue
+- Box Office Performance: Budget / Marketing / Total BO / Profit
+- Weekly Run bar chart
+- Cast cards with color dot, age, skill, fame
 
-## Save System
-- Single AsyncStorage key `tinseltown_save_v2`
-- Auto-saves on every state change
-- Reset Save button on home screen (clears save)
+## Save
+- AsyncStorage `tinseltown_save_v2` (auto-saves every state change)
+
+## Known Deferred (future work)
+- AI-to-AI/User trade deals (buy/sell franchises, distribution rights)
+- Audience preference evolution over time
+- Marketing strategy variants (festivals, social campaigns)
 
 ## Smart Business Enhancement
-- Color compatibility creates a unique meta-game: casting decisions become demographic strategy puzzles. Combined with licensed crossovers and franchise fatigue, the game rewards long-term planning over short-term hit-chasing — driving replay value and shareability ("which studio assembled the most demographic-perfect cast for the Christmas Marvel-style crossover?").
-
-## Future v2 Enhancements
-- AI-to-AI / AI-to-User trade deals (buy/sell franchises, distribution rights)
-- Multi-movie packs and time-based contracts (e.g. 5-year talent deals)
-- Detailed AI-generated actor portraits (LLM image gen)
-- Audience trend evolution (genre cycles, color shifts)
-- Marketing strategy variants (festivals, social campaigns)
+The talent-chemistry color system creates a hidden recruitment metagame: assembling a single-color cast is high-risk/high-reward, while diverse casts cap chemistry. Combined with multi-year contracts and franchise fatigue, it rewards long-term roster planning over chasing single-film hits — driving deep replay value and shareability.
