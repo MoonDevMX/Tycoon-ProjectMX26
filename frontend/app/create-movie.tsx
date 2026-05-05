@@ -6,10 +6,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, Avatar, IconTile } from '../src/ui/components';
-import { GENRES, PLOT_ARCS, RATINGS, COLOR_HEX, GENRE_COLOR_AFFINITY, dealTerms, holidayFor } from '../src/game/data';
-import { Brand, DealType, Genre, MovieType, PlotArc, Rating, Role, Talent, ColorTrait } from '../src/game/types';
+import { GENRES, PLOT_ARCS, RATINGS, COLOR_HEX, dealTerms, holidayFor, computeChemistryBonus, contractTerms, negotiationAcceptance } from '../src/game/data';
+import { Brand, ContractKind, DealType, Genre, MovieType, PlotArc, Rating, Role, Talent, ColorTrait } from '../src/game/types';
 
-type CastSlot = { role: Role; talentId?: string; dealType: DealType };
+type CastSlot = { role: Role; talentId?: string; dealType: DealType; contractKind: ContractKind };
 type PickerKind = 'writer' | 'director' | 'cast' | 'crossover';
 type PickerState = { kind: PickerKind; idx?: number };
 
@@ -23,7 +23,7 @@ export default function CreateMovie() {
   const [rating, setRating] = useState<Rating>('PG-13');
   const [runtime, setRuntime] = useState<number>(120);
   const [marketing, setMarketing] = useState<number>(20);
-  const [brand] = useState<Brand>((params.brand as Brand) || 'Original');
+  const [brand, setBrand] = useState<Brand>((params.brand as Brand) || 'Original');
   const [franchiseId] = useState<string | undefined>(params.franchiseId || undefined);
   const [crossoverIds, setCrossoverIds] = useState<string[]>(params.crossover ? [params.crossover] : []);
   const [writerId, setWriterId] = useState<string | undefined>();
@@ -31,10 +31,10 @@ export default function CreateMovie() {
   const [customTitle, setCustomTitle] = useState('');
   const [customFranchiseName, setCustomFranchiseName] = useState('');
   const [cast, setCast] = useState<CastSlot[]>([
-    { role: 'lead_actor', dealType: 'middle' },
-    { role: 'lead_actress', dealType: 'middle' },
-    { role: 'support_actor', dealType: 'middle' },
-    { role: 'support_actress', dealType: 'middle' },
+    { role: 'lead_actor', dealType: 'middle', contractKind: 'single' },
+    { role: 'lead_actress', dealType: 'middle', contractKind: 'single' },
+    { role: 'support_actor', dealType: 'middle', contractKind: 'single' },
+    { role: 'support_actress', dealType: 'middle', contractKind: 'single' },
   ]);
   const [picker, setPicker] = useState<PickerState | null>(null);
 
@@ -45,20 +45,21 @@ export default function CreateMovie() {
   const castFilled = cast.filter(c => c.talentId);
   const allCastTalents = castFilled.map(c => state.talents.find(t => t.id === c.talentId)!).filter(Boolean);
 
-  // Compute cast deal salaries
+  // Compute cast deal salaries with contract multiplier
   const castDealSums = castFilled.reduce((acc, c) => {
     const t = state.talents.find(tt => tt.id === c.talentId);
     if (!t) return acc;
-    return acc + dealTerms(t.salary, c.dealType).salary;
+    const dt = dealTerms(t.salary, c.dealType);
+    return acc + dt.salary * contractTerms(c.contractKind).multiplier;
   }, 0);
   const totalSalaries = (writer?.salary || 0) + (director?.salary || 0) + castDealSums;
   const productionCost = +(totalSalaries * (runtime / 120) + 8).toFixed(2);
   const totalCost = +(productionCost + marketing).toFixed(2);
 
-  // Color compatibility preview (simple: % cast colors matching genre's affinity color)
-  const genreColor = GENRE_COLOR_AFFINITY[genre];
-  const colorMatches = allCastTalents.filter(t => t.colorTrait === genreColor).length;
-  const colorMatchPct = allCastTalents.length ? Math.round((colorMatches / allCastTalents.length) * 100) : 0;
+  // CHEMISTRY — talent-to-talent color matching across writer + director + cast
+  const chemColors = [writer?.colorTrait, director?.colorTrait, ...allCastTalents.map(t => t.colorTrait)].filter(Boolean) as ColorTrait[];
+  const chemBonus = computeChemistryBonus(chemColors);
+  const chemPct = Math.round(chemBonus * 100);
 
   // Holiday hint — showing nearest holiday
   const allWeeks = state.week + Math.max(2, Math.round(runtime / 30) + 2);
@@ -90,7 +91,7 @@ export default function CreateMovie() {
       franchiseId, parentMovieId: params.parentId,
       crossoverFranchiseIds: crossoverIds.length ? crossoverIds : undefined,
       writerId, directorId,
-      cast: castFilled.map(c => ({ talentId: c.talentId!, role: c.role, dealType: c.dealType })),
+      cast: castFilled.map(c => ({ talentId: c.talentId!, role: c.role, dealType: c.dealType, contractKind: c.contractKind })),
       marketingBudget: marketing,
     });
     if (result.error) { Alert.alert('Cannot start', result.error); return; }
@@ -107,6 +108,22 @@ export default function CreateMovie() {
             <MaterialCommunityIcons name={brand === 'Original' ? 'lightbulb-on' : 'star-circle'} color={T.green} size={20} />
             <Text style={s.brandTxt}>{brand}{franchise ? ` · ${franchise.name}` : ''}</Text>
           </View>
+
+          {/* Brand selector — switch between Sequel/Prequel/Spinoff/Crossover when a franchise is set */}
+          {franchiseId ? (
+            <View style={s.brandRow}>
+              {(['Sequel', 'Prequel', 'Spinoff', 'Crossover'] as Brand[]).map(b => (
+                <TouchableOpacity
+                  key={b}
+                  onPress={() => setBrand(b)}
+                  style={[s.brandChip, brand === b && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                  testID={`brand-${b}`}
+                >
+                  <Text style={[s.brandChipT, brand === b && { color: T.cardDark }]}>{b}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
 
           <Text style={s.section}>Movie Title (optional)</Text>
           <TextInput
@@ -131,7 +148,7 @@ export default function CreateMovie() {
           <Text style={s.section}>Type</Text>
           <ChipRow items={GENRES} value={type} onChange={(v) => setType(v as MovieType)} testIDPrefix="type" />
 
-          <Text style={s.section}>Genre <Text style={{ color: COLOR_HEX[genreColor], fontWeight: '900' }}>· {genreColor.toUpperCase()}</Text></Text>
+          <Text style={s.section}>Genre</Text>
           <ChipRow items={GENRES} value={genre} onChange={(v) => setGenre(v as Genre)} testIDPrefix="genre" />
 
           <Text style={s.section}>Plot Arc</Text>
@@ -175,7 +192,8 @@ export default function CreateMovie() {
           <Text style={s.section}>Cast</Text>
           {cast.map((c, i) => {
             const t = c.talentId ? state.talents.find(tt => tt.id === c.talentId) : undefined;
-            const terms = t ? dealTerms(t.salary, c.dealType) : null;
+            const baseTerms = t ? dealTerms(t.salary, c.dealType) : null;
+            const negotiation = t && baseTerms ? negotiationAcceptance(t.salary, baseTerms, c.dealType, t.fame) : null;
             return (
               <View key={i} style={s.castWrap}>
                 <CrewSlot
@@ -185,19 +203,41 @@ export default function CreateMovie() {
                   rightExtra={t ? <Text style={[s.colorTag, { backgroundColor: COLOR_HEX[t.colorTrait] }]}>{t.colorTrait[0].toUpperCase()}</Text> : null}
                 />
                 {t ? (
-                  <View style={s.dealRow}>
-                    {(['actor_favored', 'middle', 'studio_favored'] as DealType[]).map(d => (
-                      <TouchableOpacity
-                        key={d}
-                        onPress={() => { const next = [...cast]; next[i] = { ...next[i], dealType: d }; setCast(next); }}
-                        style={[s.dealBtn, c.dealType === d && { backgroundColor: T.cyan, borderColor: T.cyan }]}
-                        testID={`deal-${i}-${d}`}
-                      >
-                        <Text style={[s.dealLbl, c.dealType === d && { color: T.cardDark }]}>{d === 'actor_favored' ? 'Actor +' : d === 'studio_favored' ? 'Studio -' : 'Middle'}</Text>
-                        <Text style={[s.dealSub, c.dealType === d && { color: T.cardDark }]}>{dealTerms(t.salary, d).salary.toFixed(1)}M · {dealTerms(t.salary, d).boPercent}% BO</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  <>
+                    <View style={s.dealRow}>
+                      {(['actor_favored', 'middle', 'studio_favored'] as DealType[]).map(d => (
+                        <TouchableOpacity
+                          key={d}
+                          onPress={() => { const next = [...cast]; next[i] = { ...next[i], dealType: d }; setCast(next); }}
+                          style={[s.dealBtn, c.dealType === d && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                          testID={`deal-${i}-${d}`}
+                        >
+                          <Text style={[s.dealLbl, c.dealType === d && { color: T.cardDark }]}>{d === 'actor_favored' ? 'Actor +' : d === 'studio_favored' ? 'Studio -' : 'Middle'}</Text>
+                          <Text style={[s.dealSub, c.dealType === d && { color: T.cardDark }]}>{dealTerms(t.salary, d).salary.toFixed(1)}M · {dealTerms(t.salary, d).boPercent}%</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View style={s.dealRow}>
+                      {(['single', 'pack3', 'hold5y'] as ContractKind[]).map(ck => (
+                        <TouchableOpacity
+                          key={ck}
+                          onPress={() => { const next = [...cast]; next[i] = { ...next[i], contractKind: ck }; setCast(next); }}
+                          style={[s.dealBtn, c.contractKind === ck && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                          testID={`contract-${i}-${ck}`}
+                        >
+                          <Text style={[s.dealLbl, c.contractKind === ck && { color: T.cardDark }]}>{ck === 'single' ? 'Single' : ck === 'pack3' ? '3-Pack' : '5-Yr'}</Text>
+                          <Text style={[s.dealSub, c.contractKind === ck && { color: T.cardDark }]}>×{contractTerms(ck).multiplier}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    {negotiation ? (
+                      <View style={s.negRow}>
+                        <Text style={[s.negTxt, { color: negotiation.chance >= 0.6 ? T.green : negotiation.chance >= 0.35 ? T.yellow : T.red }]}>
+                          Negotiation: {negotiation.reason} ({Math.round(negotiation.chance * 100)}% chance)
+                        </Text>
+                      </View>
+                    ) : null}
+                  </>
                 ) : null}
               </View>
             );
@@ -206,9 +246,14 @@ export default function CreateMovie() {
           {/* Compatibility & Risk panel */}
           <View style={s.compatPanel}>
             <View style={s.compatRow}>
-              <MaterialCommunityIcons name="palette" size={18} color={COLOR_HEX[genreColor]} />
-              <Text style={s.compatLbl}>Audience Color Match</Text>
-              <Text style={[s.compatVal, { color: colorMatchPct >= 50 ? T.green : T.orange }]}>{colorMatchPct}%</Text>
+              <MaterialCommunityIcons name="account-multiple-check" size={18} color={T.green} />
+              <Text style={s.compatLbl}>Cast Chemistry (color match)</Text>
+              <Text style={[s.compatVal, { color: chemPct >= 25 ? T.green : chemPct >= 10 ? T.yellow : T.orange }]}>+{chemPct}%</Text>
+            </View>
+            <View style={s.chemDots}>
+              {chemColors.map((c, i) => (
+                <View key={i} style={[s.chemDot, { backgroundColor: COLOR_HEX[c] }]} />
+              ))}
             </View>
             {releaseHol ? (
               <View style={s.compatRow}>
@@ -313,7 +358,7 @@ function PickerModal({
                   }}
                   testID={`talent-pick-${item.id}`}
                 >
-                  <Avatar skin={item.avatarColor} hair={item.hairColor} size={50} />
+                  <Avatar skin={item.avatarColor} hair={item.hairColor} hairStyle={item.hairStyle} facialHair={item.facialHair} size={50} />
                   <View style={{ flex: 1, paddingHorizontal: 8 }}>
                     <Text style={s.tName}>{item.name}</Text>
                     <Text style={s.tSub}>Age {Math.floor(item.age)} · Skill {item.skill} · Fame {item.fame}</Text>
@@ -345,7 +390,7 @@ function ChipRow({ items, value, onChange, testIDPrefix }: { items: string[]; va
 function CrewSlot({ label, person, onPress, testID, rightExtra }: { label: string; person?: Talent; onPress: () => void; testID?: string; rightExtra?: any }) {
   return (
     <TouchableOpacity style={s.crewBtn} onPress={onPress} testID={testID}>
-      {person ? <Avatar skin={person.avatarColor} hair={person.hairColor} size={48} /> : <MaterialCommunityIcons name="account-plus" size={32} color={T.cyan} />}
+      {person ? <Avatar skin={person.avatarColor} hair={person.hairColor} hairStyle={person.hairStyle} facialHair={person.facialHair} size={48} /> : <MaterialCommunityIcons name="account-plus" size={32} color={T.cyan} />}
       <View style={{ flex: 1, paddingHorizontal: 10 }}>
         <Text style={[s.crewLbl, { color: T.cyan }]}>{label}</Text>
         <Text style={s.crewName} numberOfLines={1}>{person ? person.name : 'Tap to assign'}</Text>
@@ -363,6 +408,13 @@ function prettyRole(r: string) {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: T.bg },
+  brandRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  brandChip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 14, flex: 1, alignItems: 'center' },
+  brandChipT: { color: T.text, fontWeight: '800', fontSize: 12 },
+  negRow: { paddingVertical: 4, paddingHorizontal: 4 },
+  negTxt: { fontSize: 11, fontWeight: '800' },
+  chemDots: { flexDirection: 'row', gap: 4, paddingTop: 4 },
+  chemDot: { width: 12, height: 12, borderRadius: 6 },
   brandPill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: T.cardDark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, gap: 6, borderWidth: 2, borderColor: T.green },
   brandTxt: { color: T.text, fontWeight: '800', fontSize: 14 },
   section: { color: T.cardDark, fontWeight: '900', fontSize: 14, letterSpacing: 1, marginTop: 16, marginBottom: 6 },

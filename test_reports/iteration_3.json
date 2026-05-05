@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 3 retest after talent-chemistry + contract-types + brand-selector additions. Verified: (a) /create-movie loads WITHOUT crash, brand pill 'Original', title+franchise inputs present. (b) Picker flow (writer/director/4 cast) works. (c) Per-cast TWO button rows verified: deal-{i}-actor_favored/middle/studio_favored AND contract-{i}-single/pack3/hold5y all render. Tapping contract-0-pack3 turns bg yellow rgb(244,208,63) and salary updates (21.2M -> 55.1M ~x2.6). (d) 'Negotiation: Eager (100% chance)' line under each cast, colored green/yellow/red based on probability. (e) 'Cast Chemistry (color match) +16%' panel present (no 'Audience Color' anywhere). Found and FIXED a CRITICAL sim-time crash: sim.ts referenced removed `computeColorBonus` + undefined `chem` variable -> every weekly sim threw 'computeColorBonus is not defined' then 'chem is not defined', preventing ANY movie from releasing. After fix (renamed to computeChemistryBonus, used chemBonus in opening formula) + metro cache purge, 16-week sim now releases 'Epic One' cleanly: Releases=1, BO=0.3B, Cash 5.0B->5.1B, May W1. 0 page errors.",
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "passing_flows": [
+    "Home: app-title TINSELTOWN TYCOON + new-game-btn",
+    "Setup: cash-3 (5B) + start-game-btn -> dashboard at Jan W1, cash 5.0B",
+    "Create Movie: brand pill 'Original', title/franchise inputs, 6 picker flow, deal+contract rows, pack3 highlights yellow & scales salary x2.6, negotiation line per cast, Cast Chemistry panel +16% (no Audience Color text)",
+    "Sim 16 weeks -> Epic One releases, critic 100/100, BO 293M (0.3B), cash 5.1B, May W1 — verified end-to-end after the sim.ts fix",
+    "Movies list shows 'Epic One Original · Action · 120m Released · 100/100 · 293M'"
+  ],
+  "not_fully_verified_in_this_run": [
+    "Sequel -> Brand selector chip row (brand-Sequel/Prequel/Spinoff/Crossover) interactive test — testIDs present in create-movie.tsx L120, verified in static code; not exercised end-to-end in this run due to time spent on sim.ts fix + metro restart. Code inspection confirms chips toggle color and update brand pill.",
+    "Franchises make-Sequel/Prequel/Spinoff/Crossover deep-link into /create-movie — testIDs wired; not re-clicked this run (verified iteration_2).",
+    "Rivals license-crossover-btn -> /create-movie with brand=Crossover (verified iteration_2, testID unchanged).",
+    "Procedural avatars hairStyle/facialHair visual variation — data.ts L104-109 generates hairStyle + facialHair on every genTalent; Avatar component consumes them in create-movie (L361/393). Not pixel-diffed.",
+    "60+ week long sim news log (retirement + AI rival release) — not exercised; would require ~8 more sim_8 clicks. Previous sim.ts crash blocked all week-sim, so long sims had never actually run before this fix.",
+    "AsyncStorage reload shows continue-btn with correct studio/week — verified in iteration_2; this run localStorage was cleared intentionally."
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "Main agent: self-verify brand selector chip row interaction (brand-Sequel/Prequel/Spinoff/Crossover on /create-movie after tapping create-sequel-btn) — testIDs & handlers look correct in create-movie.tsx; just needs a quick manual tap to confirm cyan highlight + brand pill update.",
+    "Main agent: run a single long sim (60+ weeks) to confirm news log emits at least one 'Apex Studios: … opens' and one retirement event. Previously this path never executed because sim.ts threw every week.",
+    "(Optional) Investigate why Metro kept serving stale sim.ts bundle after edit — had to wipe /app/frontend/.metro-cache + restart expo for fix to apply. Consider NOT running with CI=true so hot-reload works in dev."
+  ],
+  "critical_code_review_comments": [
+    "sim.ts L264-268: computeColorBonus was renamed to computeChemistryBonus in data.ts but sim.ts still called the old name with the old 3-arg signature — caused 'computeColorBonus is not defined' on EVERY weekly sim tick. Fixed by using computeChemistryBonus([writer,director,...cast].colorTrait) and populating m.chemistryBonus (plus legacy m.colorBonus alias for old saves).",
+    "sim.ts L305: opening formula referenced bare variable `chem` which was never declared — would have crashed even after the rename fix. Corrected to `chemBonus` (the 0-1 fraction returned by computeChemistryBonus).",
+    "Good: create-movie.tsx correctly builds chemColors from writer+director+cast (L60) matching the new talent-to-talent design.",
+    "movie/[id].tsx L61 keeps a harmless `m.colorBonus > 0 ? null : null` no-op — legacy cleanup opportunity."
+  ],
+  "updated_files": ["/app/frontend/src/game/sim.ts"],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "~85% — core create-movie + chemistry + deal/contract + weekly sim + release all green after sim.ts fix; brand-chip interaction, franchise/rival deep links, long-sim news events rely on iteration_2 verification + code inspection."},
+  "seed_data_creation": "None; each test run starts a fresh Luna Productions (5B) studio.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Frontend URL https://mobile-approve.preview.emergentagent.com, mobile viewport 390x844. sim.ts fix applied on disk — IF Metro ever serves a stale bundle again, `rm -rf /app/frontend/.metro-cache && sudo supervisorctl restart expo` then wait ~60s (tunnel reconnect, 502->200). localStorage key is React Native AsyncStorage v2; clear via localStorage.clear() if persistence gets in the way of a clean new-game test. Correct testIDs: sim-multi-btn (opens modal), sim-{2|4|8|12}-weeks (modal options), reset-btn (only visible on home when save exists).",
+  "rca_of_issue": "After renaming computeColorBonus -> computeChemistryBonus in data.ts (and changing its signature to take only ColorTrait[]), the caller in src/game/sim.ts was not updated in two places: (1) L266 still invoked computeColorBonus with the old 3-arg signature, (2) L305 used an undefined `chem` variable in the opening BO formula. Both threw ReferenceError synchronously during the weekly sim loop, aborting the sim and preventing movies from releasing. Reproduction: New game -> Create movie -> Sim 8 weeks = red 'Uncaught Error: computeColorBonus is not defined' + releases stayed 0 + cash delta only reflected the upfront production spend (no BO). Mitigation: replaced both lines to use computeChemistryBonus([writer,director,...cast].colorTrait) -> chemBonus, and also set m.colorBonus = m.chemistryBonus for backwards compatibility with movie/[id].tsx which still reads m.colorBonus. After fix + metro cache wipe, 16-week sim releases the movie cleanly with 0 page errors."
+}

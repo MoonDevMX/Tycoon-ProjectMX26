@@ -56,9 +56,10 @@ export default function MovieDetail() {
         </View>
 
         {/* Modifier badges */}
-        {(m.colorBonus > 0 || m.holidayBonus > 0 || m.fatiguePenalty > 0) ? (
+        {(m.chemistryBonus > 0 || m.holidayBonus > 0 || m.fatiguePenalty > 0) ? (
           <View style={s.badgeRow}>
-            {m.colorBonus > 0 ? <View style={[s.badge, { borderColor: T.green }]}><MaterialCommunityIcons name="palette" size={14} color={T.green} /><Text style={[s.badgeT, { color: T.green }]}>+{m.colorBonus.toFixed(0)}% Audience Color</Text></View> : null}
+      {m.colorBonus > 0 ? null : null}
+            {(m.chemistryBonus || 0) > 0 ? <View style={[s.badge, { borderColor: T.green }]}><MaterialCommunityIcons name="account-multiple-check" size={14} color={T.green} /><Text style={[s.badgeT, { color: T.green }]}>+{(m.chemistryBonus || 0).toFixed(0)}% Cast Chemistry</Text></View> : null}
             {m.holidayBonus > 0 ? <View style={[s.badge, { borderColor: T.yellow }]}><MaterialCommunityIcons name="calendar-star" size={14} color={T.yellow} /><Text style={[s.badgeT, { color: T.yellow }]}>+{m.holidayBonus.toFixed(0)}% Holiday</Text></View> : null}
             {m.fatiguePenalty > 0 ? <View style={[s.badge, { borderColor: T.red }]}><MaterialCommunityIcons name="alert" size={14} color={T.red} /><Text style={[s.badgeT, { color: T.red }]}>-{m.fatiguePenalty.toFixed(0)}% Fatigue</Text></View> : null}
           </View>
@@ -163,7 +164,7 @@ function prettyRole(r: string) {
 function PersonRow({ t, role, onPress }: { t: Talent; role: string; onPress: () => void }) {
   return (
     <TouchableOpacity style={s.personRow} onPress={onPress} testID={`person-${t.id}`}>
-      <Avatar skin={t.avatarColor} hair={t.hairColor} size={64} />
+      <Avatar skin={t.avatarColor} hair={t.hairColor} hairStyle={t.hairStyle} facialHair={t.facialHair} size={64} />
       <View style={{ flex: 1, paddingHorizontal: 10 }}>
         <Text style={s.personName} numberOfLines={1}>{t.name} <View style={[s.colorDot, { backgroundColor: COLOR_HEX[t.colorTrait] }]} /></Text>
         <Text style={s.personRole}>{role} · Age {Math.floor(t.age)}{t.retired ? ' · Retired' : ''}</Text>

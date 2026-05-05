@@ -40,14 +40,40 @@ export function IconTile({ icon, color, size = 88 }: { icon: string; color: stri
   );
 }
 
-// Avatar circle for talents (Box Office Sim style)
-export function Avatar({ skin, hair, size = 60 }: { skin: string; hair: string; size?: number }) {
+// Avatar circle for talents — procedural portraits with hair style + facial hair
+export function Avatar({ skin, hair, hairStyle, facialHair, size = 60 }: { skin: string; hair: string; hairStyle?: string; facialHair?: string; size?: number }) {
+  const headSize = size * 0.55;
   return (
     <View style={[s.avatarOuter, { width: size, height: size, borderRadius: size / 2 }]}>
       {/* head */}
-      <View style={{ width: size * 0.55, height: size * 0.55, borderRadius: size, backgroundColor: skin, marginTop: size * 0.18 }} />
-      {/* hair */}
-      <View style={{ position: 'absolute', top: size * 0.12, width: size * 0.6, height: size * 0.22, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+      <View style={{ width: headSize, height: headSize, borderRadius: size, backgroundColor: skin, marginTop: size * 0.18 }} />
+      {/* hair: variants */}
+      {hairStyle === 'bald' ? null : hairStyle === 'long' ? (
+        <View style={{ position: 'absolute', top: size * 0.10, width: size * 0.78, height: size * 0.42, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+      ) : hairStyle === 'curly' ? (
+        <View style={{ position: 'absolute', top: size * 0.08, width: size * 0.66, height: size * 0.30, borderRadius: size, backgroundColor: hair }} />
+      ) : hairStyle === 'wavy' ? (
+        <View style={{ position: 'absolute', top: size * 0.10, width: size * 0.62, height: size * 0.26, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+      ) : hairStyle === 'buzz' ? (
+        <View style={{ position: 'absolute', top: size * 0.16, width: size * 0.55, height: size * 0.10, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+      ) : hairStyle === 'bun' ? (
+        <>
+          <View style={{ position: 'absolute', top: size * 0.04, width: size * 0.20, height: size * 0.20, borderRadius: size, backgroundColor: hair }} />
+          <View style={{ position: 'absolute', top: size * 0.12, width: size * 0.6, height: size * 0.22, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+        </>
+      ) : (
+        <View style={{ position: 'absolute', top: size * 0.12, width: size * 0.6, height: size * 0.22, borderTopLeftRadius: size, borderTopRightRadius: size, backgroundColor: hair }} />
+      )}
+      {/* facial hair */}
+      {facialHair === 'beard' ? (
+        <View style={{ position: 'absolute', top: size * 0.55, width: size * 0.5, height: size * 0.18, borderBottomLeftRadius: size, borderBottomRightRadius: size, backgroundColor: hair }} />
+      ) : facialHair === 'mustache' ? (
+        <View style={{ position: 'absolute', top: size * 0.50, width: size * 0.22, height: size * 0.06, borderRadius: 2, backgroundColor: hair }} />
+      ) : facialHair === 'goatee' ? (
+        <View style={{ position: 'absolute', top: size * 0.58, width: size * 0.16, height: size * 0.10, borderRadius: 4, backgroundColor: hair }} />
+      ) : facialHair === 'stubble' ? (
+        <View style={{ position: 'absolute', top: size * 0.52, width: size * 0.45, height: size * 0.14, borderBottomLeftRadius: size, borderBottomRightRadius: size, backgroundColor: hair, opacity: 0.45 }} />
+      ) : null}
       {/* shoulders */}
       <View style={{ position: 'absolute', bottom: 0, width: size * 0.92, height: size * 0.32, borderTopLeftRadius: size * 0.5, borderTopRightRadius: size * 0.5, backgroundColor: '#3a3a3a' }} />
     </View>

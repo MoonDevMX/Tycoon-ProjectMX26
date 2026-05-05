@@ -8,6 +8,9 @@ export type Brand = 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover';
 export type MovieStatus = 'production' | 'released';
 export type ColorTrait = 'red' | 'blue' | 'gold' | 'purple' | 'green';
 export type DealType = 'actor_favored' | 'middle' | 'studio_favored';
+export type ContractKind = 'single' | 'pack3' | 'hold5y';
+export type HairStyle = 'short' | 'long' | 'curly' | 'wavy' | 'buzz' | 'bun' | 'bald';
+export type FacialHair = 'none' | 'mustache' | 'goatee' | 'beard' | 'stubble';
 
 export interface Talent {
   id: string;
@@ -19,12 +22,15 @@ export interface Talent {
   movies: number;
   reviewAvg: number;
   totalBO: number;
-  avatarColor: string;
+  avatarColor: string;     // skin
   hairColor: string;
+  hairStyle: HairStyle;
+  facialHair: FacialHair;
   age: number;             // 22-78
   retired: boolean;
-  colorTrait: ColorTrait;  // appeals to audiences with same color
+  colorTrait: ColorTrait;  // chemistry with other talents sharing the same color
   growthLog: number[];     // recent fame deltas (last 6)
+  underContract?: { studioId: string; remainingMovies?: number; expiresWeek?: number; expiresYear?: number; rehireBonus: number };
 }
 
 export interface Franchise {
@@ -54,7 +60,7 @@ export interface Movie {
   studioId: string;
   writerId: string;
   directorId: string;
-  cast: { talentId: string; role: Role; dealType: DealType; salary: number; boPercent: number }[];
+  cast: { talentId: string; role: Role; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number }[];
   budget: number;
   marketingBudget: number;
   weeksToRelease: number;
@@ -69,7 +75,7 @@ export interface Movie {
   awards: number;
   plot: string;
   fatiguePenalty: number;   // -% applied at release (0 if none)
-  colorBonus: number;       // +% applied at release (0 if none)
+  chemistryBonus: number;   // +% applied at release (cast color chemistry)
   holidayBonus: number;     // +% applied at release (0 if none)
 }
 

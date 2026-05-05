@@ -1,4 +1,4 @@
-import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait } from './types';
+import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait, HairStyle, FacialHair, ContractKind, Talent, DealType } from './types';
 
 export const GENRES: Genre[] = ['Action', 'Drama', 'Comedy', 'Horror', 'Sci-Fi', 'Romance', 'Thriller', 'Animation', 'Fantasy', 'Mystery'];
 export const TYPES: MovieType[] = GENRES;
@@ -79,7 +79,10 @@ export function arcGenreFit(arc: PlotArc, genre: Genre): number {
 
 const FIRST_NAMES = ['Arthur', 'Misha', 'Caitlin', 'Jude', 'Doutzen', 'Leila', 'Al', 'Jaz', 'Jodie', 'Maxime', 'Sienna', 'Aria', 'Kai', 'Reza', 'Yara', 'Dax', 'Nico', 'Ines', 'Eli', 'Soraya', 'Theo', 'Mira', 'Otis', 'Lyra', 'Quinn', 'Saoirse', 'Cillian', 'Zendaya', 'Florence', 'Idris', 'Naomi', 'Harlan', 'Pedro', 'Greta', 'Anya', 'Timothee', 'Hunter', 'Ruth', 'Cole', 'Beatrix', 'Aaliyah', 'Bodhi', 'Elio', 'Juno', 'Marlowe', 'Tariq', 'Vesper', 'Wren'];
 const LAST_NAMES = ['Baquero', 'Farahani', 'Ratajkowski', 'Jordan', 'Exarchopoulos', 'McDonald', 'Hartnett', 'Henrie', 'Katarina', 'Voss', 'Aldridge', 'Castellanos', 'Park', 'Okonkwo', 'Vance', 'Bellamy', 'Cruz', 'Sato', 'Marchetti', 'Kowalski', 'Lindgren', 'Halverson', 'Thorne', 'Beckett', 'Dubois', 'Ozawa', 'Falk', 'Reyes', 'Chen', 'Ahmadi', 'Singh', 'Petrov', 'Larsen', 'Mendoza', 'Volkov', 'Nakamura', 'Adeyemi', 'Bianchi', 'Caspian', 'Devereux', 'Eklund', 'Forsythe'];
-const HAIR = ['#3a2316', '#6b3a1f', '#c8923d', '#d65a2e', '#1a1a1a', '#8a8a8a', '#ffffff'];
+// Procedural portraits — pools mimicking Box Office Sim
+export const HAIR_STYLES: HairStyle[] = ['short', 'long', 'curly', 'wavy', 'buzz', 'bun', 'bald'];
+export const FACIAL_HAIR: FacialHair[] = ['none', 'mustache', 'goatee', 'beard', 'stubble'];
+const HAIR = ['#3a2316', '#6b3a1f', '#c8923d', '#d65a2e', '#1a1a1a', '#8a8a8a', '#ffffff', '#a83a3a', '#5a3a8a'];
 const SKIN = ['#f6c69b', '#e8b48a', '#c89070', '#a4744f', '#8e5a3c', '#6e4527', '#4d2f1a'];
 
 export function pick<T>(arr: T[], rng: () => number = Math.random): T { return arr[Math.floor(rng() * arr.length)]; }
@@ -96,14 +99,57 @@ export function genTalent(role: Role, opts: { skillMin?: number; skillMax?: numb
   const base = role === 'writer' ? 4 : role === 'director' ? 7 : 6;
   const salary = +(base + (skill - 55) * 0.18 + (fame - 10) * 0.12 + Math.random() * 4).toFixed(2);
   const age = randInt(opts.ageMin ?? 24, opts.ageMax ?? 58);
+  // Crew rarely have visible facial hair animations; actors get full pool
+  const isCrew = role === 'writer' || role === 'director';
+  const facialHair: FacialHair = (Math.random() < 0.35 && !role.includes('actress')) ? pick(FACIAL_HAIR.filter(f => f !== 'none')) : 'none';
   return {
     id: uid('t_'), name: genName(), role, skill, fame, salary,
     movies: 0, reviewAvg: 0, totalBO: 0,
     avatarColor: pick(SKIN), hairColor: pick(HAIR),
+    hairStyle: pick(HAIR_STYLES), facialHair,
     age, retired: false,
     colorTrait: pick(COLORS) as ColorTrait,
     growthLog: [] as number[],
   };
+}
+
+// Talent CHEMISTRY — talent-to-talent color matching (NOT audience). Higher matching pairs → bonus.
+// Pool of talents (writer + director + cast) → count pairwise matching colors.
+export function computeChemistryBonus(colors: ColorTrait[]): number {
+  if (colors.length < 2) return 0;
+  let pairs = 0; let matches = 0;
+  for (let i = 0; i < colors.length; i++) {
+    for (let j = i + 1; j < colors.length; j++) {
+      pairs += 1;
+      if (colors[i] === colors[j]) matches += 1;
+    }
+  }
+  const ratio = matches / pairs;          // 0..1
+  return Math.min(0.40, ratio * 0.40);    // up to +40%
+}
+
+// NEGOTIATION: probability the talent accepts a given offer (0..1)
+// Based on offer relative to talent's "expected" salary (their .salary baseline)
+// Deal type also shifts expectation.
+export function negotiationAcceptance(talentBaseSalary: number, offered: { salary: number; boPercent: number }, dealType: 'actor_favored' | 'middle' | 'studio_favored', talentFame: number): { accept: boolean; chance: number; reason: string } {
+  const target = dealType === 'actor_favored' ? talentBaseSalary * 1.4 : dealType === 'studio_favored' ? talentBaseSalary * 0.7 : talentBaseSalary;
+  const ratio = offered.salary / target;
+  // Talents with high fame are pickier
+  const pickiness = 0.5 + (talentFame / 200);
+  let chance = ratio >= 1 ? 1 : Math.max(0, 1 - (1 - ratio) / pickiness);
+  // BO % sweetens the deal
+  chance += Math.min(0.2, (offered.boPercent || 0) * 0.025);
+  chance = Math.min(1, chance);
+  let reason = chance >= 0.85 ? 'Eager' : chance >= 0.6 ? 'Will accept' : chance >= 0.35 ? 'Considering' : chance >= 0.15 ? 'Reluctant' : 'Will reject';
+  return { accept: chance >= 0.5, chance, reason };
+}
+
+// CONTRACT KINDS: cost multipliers and benefits
+export interface ContractTerms { multiplier: number; description: string; }
+export function contractTerms(kind: ContractKind): ContractTerms {
+  if (kind === 'pack3')   return { multiplier: 2.6, description: '3-movie package — locks talent for 3 films, prepaid' };
+  if (kind === 'hold5y')  return { multiplier: 4.5, description: '5-year exclusive — talent guaranteed available, +rehire fame' };
+  return                  { multiplier: 1.0, description: 'Single picture — no future commitment' };
 }
 
 const TITLE_NOUNS = ['Strings', 'Echoes', 'Fragments', 'Shadows', 'Ashes', 'Tides', 'Embers', 'Whispers', 'Reckoning', 'Empire', 'Chronicle', 'Genesis', 'Revelation', 'Dawn', 'Twilight', 'Storm', 'Veil', 'Eclipse', 'Phoenix', 'Crown', 'Legacy', 'Pulse', 'Origin', 'Horizon', 'Apex', 'Inferno', 'Sanctum', 'Mirage', 'Riddle', 'Cipher'];
