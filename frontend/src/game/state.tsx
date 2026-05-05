@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { GameState } from './types';
 import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov } from './sim';
 
-const STORAGE_KEY = 'tinseltown_save_v1';
+const STORAGE_KEY = 'tinseltown_save_v2';
 
 type Ctx = {
   state: GameState | null;

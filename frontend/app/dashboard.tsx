@@ -6,6 +6,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T, SHADOW } from '../src/ui/theme';
 import { GreyButton, NeonStat, SectionHeader, IconTile } from '../src/ui/components';
+import { monthOf, nextHolidays } from '../src/game/data';
 
 export default function Dashboard() {
   const router = useRouter();
@@ -51,7 +52,7 @@ export default function Dashboard() {
         <SectionHeader title="General" />
         <View style={s.row2}>
           <GreyButton
-            label={`Week\n${week}`}
+            label={`${monthOf(week).name} W${monthOf(week).weekInMonth}`}
             sublabel={`Year ${year}\nInformation`}
             onPress={() => setShowInfo(true)}
             style={{ flex: 1 }}
@@ -174,7 +175,14 @@ export default function Dashboard() {
               <NeonStat label="TOTAL BO" value={`${player.totalBO.toFixed(1)} B`} color={T.magenta} />
               <NeonStat label="CASH" value={`${player.cash.toFixed(1)} B`} color={T.green} />
             </View>
-            <Text style={[s.modalTitle, { fontSize: 18, marginTop: 12 }]}>Week {week}, Year {year}</Text>
+            <Text style={[s.modalTitle, { fontSize: 18, marginTop: 12 }]}>{monthOf(week).name} W{monthOf(week).weekInMonth}, Year {year}</Text>
+            <Text style={[s.modalTitle, { fontSize: 14, fontWeight: '700', color: T.cyan }]}>Upcoming Holidays</Text>
+            {nextHolidays(week, year, 3).map((h, i) => (
+              <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, paddingHorizontal: 8 }}>
+                <Text style={{ color: T.text, fontWeight: '800' }}>{h.h.name}</Text>
+                <Text style={{ color: T.green }}>+{Math.round((h.h.mult - 1) * 100)}% · in {h.weeksAway}w</Text>
+              </View>
+            ))}
             <TouchableOpacity style={s.modalOk} onPress={() => setShowInfo(false)} testID="info-ok">
               <Text style={s.modalOkText}>OK</Text>
             </TouchableOpacity>

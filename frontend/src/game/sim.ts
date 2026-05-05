@@ -1,38 +1,25 @@
-import { GameState, Movie, Studio, Talent, Franchise } from './types';
-import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, genFranchiseName, genPlot, genTalent, genTitleSubtitle, pick, randInt, uid, GENRES, PLOT_ARCS, RATINGS } from './data';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType } from './types';
+import { GENRE_ICON, GENRE_COLOR_AFFINITY, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, dealTerms, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS } from './data';
 
-// ---------- Initial seed ----------
 export function newGame(playerName: string, logoIdx: number): GameState {
   const player: Studio = {
     id: uid('s_'),
     name: playerName || 'Luna Productions',
     logoBg: STUDIO_LOGOS[logoIdx % STUDIO_LOGOS.length].bg,
     logoIcon: STUDIO_LOGOS[logoIdx % STUDIO_LOGOS.length].icon,
-    cash: 0.5, // 0.5 B = 500M starting
-    totalBO: 0,
-    releases: 0,
-    awards: 0,
-    rating: 1,
-    isPlayer: true,
+    cash: 0.5, totalBO: 0, releases: 0, awards: 0, rating: 1, isPlayer: true,
   };
 
   const rivals: Studio[] = RIVAL_NAMES.slice(0, 5).map((n, i) => {
     const logo = STUDIO_LOGOS[(i + 1) % STUDIO_LOGOS.length];
     return {
-      id: uid('s_'),
-      name: n,
-      logoBg: logo.bg,
-      logoIcon: logo.icon,
-      cash: randInt(50, 300),
-      totalBO: randInt(80, 400),
-      releases: randInt(40, 220),
-      awards: randInt(60, 800),
-      rating: randInt(2, 5),
-      isPlayer: false,
+      id: uid('s_'), name: n, logoBg: logo.bg, logoIcon: logo.icon,
+      cash: randInt(50, 300), totalBO: randInt(80, 400),
+      releases: randInt(40, 220), awards: randInt(60, 800),
+      rating: randInt(2, 5), isPlayer: false,
     };
   });
 
-  // Talents
   const talents: Talent[] = [];
   for (let i = 0; i < 18; i++) talents.push(genTalent('writer'));
   for (let i = 0; i < 18; i++) talents.push(genTalent('director'));
@@ -41,123 +28,123 @@ export function newGame(playerName: string, logoIdx: number): GameState {
   for (let i = 0; i < 18; i++) talents.push(genTalent('support_actor'));
   for (let i = 0; i < 18; i++) talents.push(genTalent('support_actress'));
 
-  // Rival franchises (each rival owns 2-3)
   const franchises: Franchise[] = [];
   rivals.forEach(r => {
     const n = randInt(2, 3);
     for (let i = 0; i < n; i++) {
       const g = pick(GENRES);
       franchises.push({
-        id: uid('f_'),
-        name: genFranchiseName(),
-        studioId: r.id,
-        movieIds: [],
-        popularity: randInt(40, 90),
-        iconKey: GENRE_ICON[g].icon,
-        iconBg: GENRE_ICON[g].bg,
+        id: uid('f_'), name: genFranchiseName(), studioId: r.id,
+        movieIds: [], popularity: randInt(40, 90),
+        iconKey: GENRE_ICON[g].icon, iconBg: GENRE_ICON[g].bg,
+        lastReleasedWeek: 0, lastReleasedYear: 0,
       });
     }
   });
 
+  // Audience segments — population demographics with color preferences
+  const audience: AudienceSegment[] = [
+    { label: 'Male 18-35',   share: 0.22, preferredColor: 'red',    preferredGenres: ['Action', 'Sci-Fi', 'Thriller'] },
+    { label: 'Female 18-35', share: 0.22, preferredColor: 'gold',   preferredGenres: ['Romance', 'Drama', 'Comedy'] },
+    { label: 'Male 36-55',   share: 0.18, preferredColor: 'blue',   preferredGenres: ['Thriller', 'Drama', 'Mystery'] },
+    { label: 'Female 36-55', share: 0.18, preferredColor: 'purple', preferredGenres: ['Drama', 'Mystery', 'Fantasy'] },
+    { label: 'Family',       share: 0.20, preferredColor: 'green',  preferredGenres: ['Animation', 'Fantasy', 'Comedy'] },
+  ];
+
   return {
-    initialized: true,
-    week: 1,
-    year: 1,
-    player,
-    rivals,
-    movies: [],
-    talents,
-    franchises,
+    initialized: true, week: 1, year: 1, player, rivals,
+    movies: [], talents, franchises, audience,
     newsLog: [{ week: 1, year: 1, text: `${player.name} opens its doors. The lights are on.` }],
   };
 }
 
-// ---------- Movie creation ----------
-export function createMovie(state: GameState, args: {
-  type: Movie['type'];
-  genre: Movie['genre'];
-  plotArc: Movie['plotArc'];
-  rating: Movie['rating'];
-  runtime: number;
-  brand: Movie['brand'];
-  franchiseId?: string;
-  parentMovieId?: string;
-  crossoverFranchiseIds?: string[];
-  writerId: string;
-  directorId: string;
-  cast: { talentId: string; role: Movie['cast'][number]['role'] }[];
+// Color-compat: avg cast colorTrait match against audience preferred colors weighted by share
+function computeColorBonus(state: GameState, castColors: ColorTrait[], genre: string): number {
+  if (!castColors.length) return 0;
+  let bonus = 0;
+  state.audience.forEach(seg => {
+    const matches = castColors.filter(c => c === seg.preferredColor).length;
+    const colorRatio = matches / castColors.length;
+    const genreMatch = seg.preferredGenres.includes(genre as any) ? 1 : 0.5;
+    bonus += colorRatio * seg.share * genreMatch;
+  });
+  // Also reward genre-color affinity match (cast color matching the genre's natural color)
+  const genreColor = GENRE_COLOR_AFFINITY[genre as keyof typeof GENRE_COLOR_AFFINITY];
+  const genreColorMatches = castColors.filter(c => c === genreColor).length / castColors.length;
+  bonus += genreColorMatches * 0.15;
+  return Math.min(0.45, bonus); // cap at +45%
+}
+
+export interface CreateMovieArgs {
+  title?: string;
+  franchiseName?: string;
+  type: Movie['type']; genre: Movie['genre']; plotArc: Movie['plotArc'];
+  rating: Movie['rating']; runtime: number; brand: Movie['brand'];
+  franchiseId?: string; parentMovieId?: string; crossoverFranchiseIds?: string[];
+  writerId: string; directorId: string;
+  cast: { talentId: string; role: Movie['cast'][number]['role']; dealType: DealType }[];
   marketingBudget: number;
-}): { state: GameState; movie?: Movie; error?: string } {
+}
+
+export function createMovie(state: GameState, args: CreateMovieArgs): { state: GameState; movie?: Movie; error?: string } {
   const { player, talents } = state;
-  // Compute budget: sum of salaries x runtime factor
   const writer = talents.find(t => t.id === args.writerId);
   const director = talents.find(t => t.id === args.directorId);
   if (!writer || !director) return { state, error: 'Writer or director missing' };
-  const castTalents = args.cast.map(c => talents.find(t => t.id === c.talentId)).filter(Boolean) as Talent[];
-  const salaries = (writer.salary + director.salary + castTalents.reduce((a, b) => a + b.salary, 0));
+  if (writer.retired || director.retired) return { state, error: 'Crew member is retired' };
+
+  // Compute cast deal terms
+  const enrichedCast = args.cast.map(c => {
+    const t = talents.find(tt => tt.id === c.talentId);
+    if (!t) return null;
+    if (t.retired) return null;
+    const terms = dealTerms(t.salary, c.dealType);
+    return { talentId: c.talentId, role: c.role, dealType: c.dealType, salary: terms.salary, boPercent: terms.boPercent };
+  }).filter(Boolean) as Movie['cast'];
+  if (enrichedCast.length !== args.cast.length) return { state, error: 'A cast member is no longer available (retired)' };
+
+  const writerSalary = writer.salary;
+  const directorSalary = director.salary;
+  const castSalaries = enrichedCast.reduce((a, b) => a + b.salary, 0);
+  const salaries = writerSalary + directorSalary + castSalaries;
   const runtimeFactor = args.runtime / 120;
-  const productionCost = +(salaries * runtimeFactor + 8).toFixed(2); // +8M base prod cost
+  const productionCost = +(salaries * runtimeFactor + 8).toFixed(2);
   const totalBudget = +(productionCost + args.marketingBudget).toFixed(2);
   const totalBudgetB = totalBudget / 1000;
   if (player.cash < totalBudgetB) return { state, error: `Not enough cash. Need ${totalBudget.toFixed(1)}M (have ${(player.cash * 1000).toFixed(1)}M)` };
 
-  // Determine franchise / title
   let franchiseId = args.franchiseId;
   let franchiseName: string | undefined;
   let sequelNum = 1;
   if (args.brand === 'Original') {
-    // Create a new franchise owned by player
-    const fname = genFranchiseName();
+    const fname = (args.franchiseName?.trim()) || genFranchiseName();
     const newFr: Franchise = {
-      id: uid('f_'),
-      name: fname,
-      studioId: player.id,
-      movieIds: [],
-      popularity: 30,
-      iconKey: GENRE_ICON[args.genre].icon,
-      iconBg: GENRE_ICON[args.genre].bg,
+      id: uid('f_'), name: fname, studioId: player.id, movieIds: [],
+      popularity: 30, iconKey: GENRE_ICON[args.genre].icon, iconBg: GENRE_ICON[args.genre].bg,
+      lastReleasedWeek: 0, lastReleasedYear: 0,
     };
     state = { ...state, franchises: [...state.franchises, newFr] };
-    franchiseId = newFr.id;
-    franchiseName = fname;
+    franchiseId = newFr.id; franchiseName = fname;
   } else {
     const fr = state.franchises.find(f => f.id === franchiseId);
     if (!fr) return { state, error: 'Franchise not found' };
     franchiseName = fr.name;
-    // For sequels, count player movies in franchise
-    sequelNum = (fr.movieIds.length || 0) + 1;
+    sequelNum = (fr.movieIds.filter(mid => state.movies.find(m => m.id === mid && m.studioId === player.id)).length || 0) + 1;
   }
 
-  const title = genTitleSubtitle(franchiseName!, args.brand, sequelNum);
+  const title = (args.title?.trim()) || genTitleSubtitle(franchiseName!, args.brand, sequelNum);
   const movie: Movie = {
-    id: uid('m_'),
-    title,
-    type: args.type,
-    genre: args.genre,
-    plotArc: args.plotArc,
-    rating: args.rating,
-    runtime: args.runtime,
-    brand: args.brand,
-    franchiseId,
-    parentMovieId: args.parentMovieId,
-    crossoverFranchiseIds: args.crossoverFranchiseIds,
-    studioId: player.id,
-    writerId: args.writerId,
-    directorId: args.directorId,
-    cast: args.cast,
-    budget: productionCost,
-    marketingBudget: args.marketingBudget,
+    id: uid('m_'), title, type: args.type, genre: args.genre, plotArc: args.plotArc,
+    rating: args.rating, runtime: args.runtime, brand: args.brand,
+    franchiseId, parentMovieId: args.parentMovieId, crossoverFranchiseIds: args.crossoverFranchiseIds,
+    studioId: player.id, writerId: args.writerId, directorId: args.directorId,
+    cast: enrichedCast, budget: productionCost, marketingBudget: args.marketingBudget,
     weeksToRelease: Math.max(2, Math.round(args.runtime / 30) + 2),
-    status: 'production',
-    criticScore: 0,
-    boxOffice: 0,
-    weeklyBO: [],
-    releaseWeek: 0,
-    releaseYear: 0,
-    iconKey: GENRE_ICON[args.genre].icon,
-    iconBg: GENRE_ICON[args.genre].bg,
-    awards: 0,
-    plot: genPlot(),
+    status: 'production', criticScore: 0, boxOffice: 0, weeklyBO: [],
+    releaseWeek: 0, releaseYear: 0,
+    iconKey: GENRE_ICON[args.genre].icon, iconBg: GENRE_ICON[args.genre].bg,
+    awards: 0, plot: genPlot(),
+    fatiguePenalty: 0, colorBonus: 0, holidayBonus: 0,
   };
 
   const updatedPlayer = { ...player, cash: +(player.cash - totalBudgetB).toFixed(3) };
@@ -165,24 +152,118 @@ export function createMovie(state: GameState, args: {
   return { state: { ...state, player: updatedPlayer, movies: [...state.movies, movie], franchises: updatedFranchises }, movie };
 }
 
-// ---------- Simulation ----------
+function ageAndRetireTalents(talents: Talent[], weeks: number): { talents: Talent[]; retired: Talent[]; replacements: Talent[] } {
+  const retired: Talent[] = []; const replacements: Talent[] = [];
+  const updated = talents.map(t => {
+    if (t.retired) return t;
+    // Age advances by weeks/48 years
+    const newAge = +(t.age + weeks / WEEKS_PER_YEAR).toFixed(2);
+    let willRetire = false;
+    if (newAge >= 70) {
+      // chance of retirement increases each year past 70
+      const chance = Math.min(0.9, (newAge - 69) * 0.18) * (weeks / WEEKS_PER_YEAR);
+      if (Math.random() < chance || newAge >= 80) willRetire = true;
+    }
+    if (willRetire) {
+      const replacement = genTalent(t.role, { ageMin: 24, ageMax: 32 });
+      retired.push({ ...t, age: newAge, retired: true });
+      replacements.push(replacement);
+      return { ...t, age: newAge, retired: true };
+    }
+    return { ...t, age: newAge };
+  });
+  return { talents: [...updated, ...replacements], retired, replacements };
+}
+
+function aiProduceMovies(state: GameState, currentWeek: number, currentYear: number): { state: GameState; news: { week: number; year: number; text: string }[] } {
+  const news: { week: number; year: number; text: string }[] = [];
+  let movies = [...state.movies];
+  let franchises = [...state.franchises];
+  let rivals = [...state.rivals];
+
+  rivals.forEach((r, ri) => {
+    // Each rival has ~20% chance per week of starting a movie if they have <=4 in production
+    const inProd = movies.filter(m => m.studioId === r.id && m.status === 'production').length;
+    if (inProd >= 4) return;
+    if (Math.random() > 0.16) return;
+    const ownFranchises = franchises.filter(f => f.studioId === r.id);
+    let franchiseId: string | undefined;
+    let brand: Movie['brand'] = 'Original';
+    if (ownFranchises.length && Math.random() < 0.6) {
+      const fr = pick(ownFranchises);
+      franchiseId = fr.id;
+      brand = pick(['Sequel', 'Sequel', 'Prequel', 'Spinoff'] as Movie['brand'][]);
+    }
+    const genre = pick(GENRES);
+    const runtime = randInt(95, 165);
+    // Pick 4 random non-retired talents matching role
+    const pool = state.talents.filter(t => !t.retired);
+    const writer = pool.filter(t => t.role === 'writer')[Math.floor(Math.random() * pool.filter(t => t.role === 'writer').length)];
+    const director = pool.filter(t => t.role === 'director')[Math.floor(Math.random() * pool.filter(t => t.role === 'director').length)];
+    if (!writer || !director) return;
+    const castRoles: Movie['cast'][number]['role'][] = ['lead_actor', 'lead_actress', 'support_actor', 'support_actress'];
+    const cast = castRoles.map(role => {
+      const opts = pool.filter(t => t.role === role);
+      if (!opts.length) return null;
+      const t = opts[Math.floor(Math.random() * opts.length)];
+      const terms = dealTerms(t.salary, pick(['middle', 'studio_favored', 'middle']));
+      return { talentId: t.id, role, dealType: 'middle' as DealType, salary: terms.salary, boPercent: terms.boPercent };
+    }).filter(Boolean) as Movie['cast'];
+
+    let franchiseName = '';
+    if (franchiseId) {
+      const fr = franchises.find(f => f.id === franchiseId)!;
+      franchiseName = fr.name;
+    } else {
+      // create new franchise
+      const fname = genFranchiseName();
+      const newFr: Franchise = {
+        id: uid('f_'), name: fname, studioId: r.id, movieIds: [],
+        popularity: randInt(20, 50), iconKey: GENRE_ICON[genre].icon, iconBg: GENRE_ICON[genre].bg,
+        lastReleasedWeek: 0, lastReleasedYear: 0,
+      };
+      franchises.push(newFr);
+      franchiseId = newFr.id; franchiseName = fname;
+    }
+    const sequelNum = (franchises.find(f => f.id === franchiseId)?.movieIds.length || 0) + 1;
+    const title = genTitleSubtitle(franchiseName, brand, sequelNum);
+    const movie: Movie = {
+      id: uid('m_'), title, type: genre as any, genre,
+      plotArc: pick(['Man in a Hole', 'Icarus', 'Cinderella'] as any),
+      rating: pick(['PG-13', 'PG', 'R'] as any), runtime, brand,
+      franchiseId, studioId: r.id, writerId: writer.id, directorId: director.id,
+      cast, budget: 50, marketingBudget: randInt(15, 60),
+      weeksToRelease: Math.max(2, Math.round(runtime / 30) + 2),
+      status: 'production', criticScore: 0, boxOffice: 0, weeklyBO: [],
+      releaseWeek: 0, releaseYear: 0,
+      iconKey: GENRE_ICON[genre].icon, iconBg: GENRE_ICON[genre].bg,
+      awards: 0, plot: genPlot(),
+      fatiguePenalty: 0, colorBonus: 0, holidayBonus: 0,
+    };
+    movies.push(movie);
+    franchises = franchises.map(f => f.id === franchiseId ? { ...f, movieIds: [...f.movieIds, movie.id] } : f);
+  });
+
+  return { state: { ...state, movies, franchises, rivals }, news };
+}
+
 export function simulateWeek(state: GameState): GameState {
   let newWeek = state.week + 1;
   let newYear = state.year;
-  if (newWeek > 52) { newWeek = 1; newYear += 1; }
+  if (newWeek > WEEKS_PER_YEAR) { newWeek = 1; newYear += 1; }
 
   const news: typeof state.newsLog = [];
-  const movies = state.movies.map(m => ({ ...m, weeklyBO: [...m.weeklyBO] }));
+  let movies = state.movies.map(m => ({ ...m, weeklyBO: [...m.weeklyBO] }));
   let player = { ...state.player };
-  let talents = state.talents.map(t => ({ ...t }));
   let franchises = state.franchises.map(f => ({ ...f }));
+  let talents = state.talents.map(t => ({ ...t, growthLog: [...t.growthLog] }));
 
-  // Process production: decrement weeksToRelease; release at 0
+  const holiday = holidayFor(newWeek);
+
   movies.forEach(m => {
     if (m.status === 'production') {
       m.weeksToRelease -= 1;
       if (m.weeksToRelease <= 0) {
-        // Release: compute critic and opening BO
         const writer = talents.find(t => t.id === m.writerId)!;
         const director = talents.find(t => t.id === m.directorId)!;
         const castT = m.cast.map(c => talents.find(t => t.id === c.talentId)!).filter(Boolean);
@@ -190,10 +271,15 @@ export function simulateWeek(state: GameState): GameState {
         const avgCastFame = castT.length ? castT.reduce((a, b) => a + b.fame, 0) / castT.length : 30;
         const fit = arcGenreFit(m.plotArc, m.genre);
         const runtimeFit = m.runtime >= 90 && m.runtime <= 170 ? 1 : 0.85;
-        // Critic (0-100)
         const baseCritic = (writer.skill * 0.32 + director.skill * 0.32 + avgCastSkill * 0.36) * fit * runtimeFit;
         m.criticScore = Math.max(20, Math.min(100, Math.round(baseCritic + (Math.random() * 14 - 7))));
-        // Franchise multiplier
+
+        // Color compatibility
+        const castColors = castT.map(t => t.colorTrait);
+        const colorBonus = computeColorBonus({ ...state, audience: state.audience }, castColors, m.genre);
+        m.colorBonus = +(colorBonus * 100).toFixed(1);
+
+        // Franchise multipliers + fatigue
         const franchise = franchises.find(f => f.id === m.franchiseId);
         let franchiseMult = 1;
         if (franchise) {
@@ -201,59 +287,108 @@ export function simulateWeek(state: GameState): GameState {
           if (m.brand === 'Prequel') franchiseMult = 1 + (franchise.popularity / 100) * 0.55;
           if (m.brand === 'Spinoff') franchiseMult = 1 + (franchise.popularity / 100) * 0.4;
           if (m.brand === 'Crossover') franchiseMult = 1 + (franchise.popularity / 100) * 0.85;
+          // Fatigue: if franchise had a release within the past full year (48 weeks) and this is sequel/prequel
+          if (m.brand !== 'Original' && franchise.lastReleasedYear > 0) {
+            const weeksSince = (newYear - franchise.lastReleasedYear) * WEEKS_PER_YEAR + (newWeek - franchise.lastReleasedWeek);
+            if (weeksSince < WEEKS_PER_YEAR) {
+              const fatigue = 1 - (weeksSince / WEEKS_PER_YEAR);
+              const penalty = 0.30 * fatigue;
+              m.fatiguePenalty = +(penalty * 100).toFixed(1);
+              franchiseMult *= (1 - penalty);
+              m.criticScore = Math.max(15, Math.round(m.criticScore - 8 * fatigue));
+            }
+          }
         }
-        // Crossover bonus per extra franchise
         if (m.crossoverFranchiseIds?.length) {
           m.crossoverFranchiseIds.forEach(fid => {
             const cf = franchises.find(f => f.id === fid);
             if (cf) franchiseMult += (cf.popularity / 100) * 0.35;
           });
         }
-        // Marketing factor
+        // Holiday bonus
+        let holidayMult = 1;
+        if (holiday && (!holiday.genres || holiday.genres.includes(m.genre))) {
+          holidayMult = holiday.mult;
+          m.holidayBonus = +((holiday.mult - 1) * 100).toFixed(1);
+        }
         const marketingMult = 0.55 + Math.min(2.2, m.marketingBudget / 25);
-        // Fame factor
         const fameMult = 0.7 + (avgCastFame / 100) * 0.7;
-        // Critic to BO curve
         const criticMult = m.criticScore >= 90 ? 1.6 : m.criticScore >= 80 ? 1.3 : m.criticScore >= 70 ? 1.05 : m.criticScore >= 55 ? 0.8 : 0.5;
-        // Opening BO in millions
-        const opening = (40 + Math.random() * 30) * marketingMult * fameMult * criticMult * franchiseMult * fit;
-        const openingB = +(opening / 1000).toFixed(4); // billions
+        const opening = (40 + Math.random() * 30) * marketingMult * fameMult * criticMult * franchiseMult * fit * (1 + colorBonus) * holidayMult;
+        const openingB = +(opening / 1000).toFixed(4);
         m.weeklyBO.push(openingB);
         m.boxOffice = openingB;
         m.status = 'released';
-        m.releaseWeek = newWeek;
-        m.releaseYear = newYear;
-        // Update studio
-        player = { ...player, releases: player.releases + 1, totalBO: +(player.totalBO + openingB).toFixed(3), cash: +(player.cash + openingB).toFixed(3) };
-        // Update franchise popularity
+        m.releaseWeek = newWeek; m.releaseYear = newYear;
+
+        // Studio gets BO minus cast BO percentages
+        const castCutFraction = m.cast.reduce((a, c) => a + (c.boPercent || 0), 0) / 100;
+        const studioCut = openingB * (1 - castCutFraction);
+        // Cast members earn the BO cut
+        m.cast.forEach(c => {
+          const t = talents.find(tt => tt.id === c.talentId);
+          if (t && c.boPercent) {
+            // talent doesn't accumulate cash but it impacts studio cut
+          }
+        });
+
+        // Update studio (player or rival)
+        if (m.studioId === player.id) {
+          player = { ...player, releases: player.releases + 1, totalBO: +(player.totalBO + openingB).toFixed(3), cash: +(player.cash + studioCut).toFixed(3) };
+        }
+
         if (franchise) {
+          franchise.lastReleasedWeek = newWeek; franchise.lastReleasedYear = newYear;
           const popDelta = m.criticScore >= 80 ? 6 : m.criticScore >= 65 ? 3 : -2;
           franchise.popularity = Math.max(5, Math.min(100, franchise.popularity + popDelta));
         }
-        // Update talent stats
+
+        // Talent dynamic evolution
         [writer, director, ...castT].forEach(t => {
-          const newCount = t.movies + 1;
-          t.reviewAvg = +(((t.reviewAvg * t.movies) + m.criticScore) / newCount).toFixed(1);
-          t.totalBO = +(t.totalBO + openingB).toFixed(3);
-          t.movies = newCount;
-          t.fame = Math.min(100, t.fame + (m.criticScore >= 80 ? 3 : 1));
+          const idx = talents.findIndex(tt => tt.id === t.id);
+          if (idx < 0) return;
+          const tt = talents[idx];
+          const newCount = tt.movies + 1;
+          tt.reviewAvg = +(((tt.reviewAvg * tt.movies) + m.criticScore) / newCount).toFixed(1);
+          tt.totalBO = +(tt.totalBO + openingB).toFixed(3);
+          tt.movies = newCount;
+          // Fame growth/decline
+          const fameDelta = m.criticScore >= 85 ? 4 : m.criticScore >= 70 ? 2 : m.criticScore >= 55 ? 0 : -2;
+          tt.fame = Math.max(5, Math.min(100, tt.fame + fameDelta));
+          // Skill grows slowly with experience and big hits
+          if (m.criticScore >= 80) tt.skill = Math.min(100, tt.skill + 1);
+          // Salary recalibrates upward with fame, especially in franchises
+          const inFranchiseBoost = m.brand !== 'Original' ? 1.05 : 1.0;
+          const targetSalary = (tt.role === 'writer' ? 4 : tt.role === 'director' ? 7 : 6) + (tt.skill - 55) * 0.18 + (tt.fame - 10) * 0.14;
+          tt.salary = +Math.max(tt.salary, targetSalary * inFranchiseBoost).toFixed(2);
+          tt.growthLog.push(fameDelta);
+          if (tt.growthLog.length > 6) tt.growthLog.shift();
         });
-        news.push({ week: newWeek, year: newYear, text: `${m.title} opens to ${m.criticScore}/100 critics — ${(openingB * 1000).toFixed(0)}M opening.` });
+
+        const studioName = m.studioId === player.id ? player.name : (state.rivals.find(r => r.id === m.studioId)?.name || 'A studio');
+        const tags = [];
+        if (m.fatiguePenalty > 0) tags.push(`-${m.fatiguePenalty.toFixed(0)}% fatigue`);
+        if (m.holidayBonus > 0) tags.push(`+${m.holidayBonus.toFixed(0)}% ${holiday?.name}`);
+        if (m.colorBonus > 5) tags.push(`+${m.colorBonus.toFixed(0)}% color`);
+        news.push({ week: newWeek, year: newYear, text: `${studioName}: ${m.title} opens ${m.criticScore}/100, ${(openingB * 1000).toFixed(0)}M${tags.length ? ' (' + tags.join(', ') + ')' : ''}.` });
       }
     } else if (m.status === 'released') {
-      // Decay weekly BO
       const lastWk = m.weeklyBO[m.weeklyBO.length - 1] || 0;
       if (m.weeklyBO.length < 12 && lastWk > 0.001) {
         const decayed = +(lastWk * (0.42 + Math.random() * 0.18)).toFixed(4);
         m.weeklyBO.push(decayed);
         m.boxOffice = +(m.boxOffice + decayed).toFixed(4);
-        player = { ...player, totalBO: +(player.totalBO + decayed).toFixed(3), cash: +(player.cash + decayed).toFixed(3) };
+        const castCutFraction = m.cast.reduce((a, c) => a + (c.boPercent || 0), 0) / 100;
+        const studioCut = decayed * (1 - castCutFraction);
+        if (m.studioId === player.id) {
+          player = { ...player, totalBO: +(player.totalBO + decayed).toFixed(3), cash: +(player.cash + studioCut).toFixed(3) };
+        }
       }
     }
   });
 
-  // Awards season every Year week 50: top movies of past year get awards
-  if (newWeek === 50) {
+  // Awards season every Year week 46 (in 48-week year, near end)
+  if (newWeek === 46) {
     const yearMovies = movies.filter(mm => mm.releaseYear === newYear && mm.status === 'released');
     const top = [...yearMovies].sort((a, b) => b.criticScore - a.criticScore).slice(0, 3);
     top.forEach((mm, idx) => {
@@ -264,18 +399,22 @@ export function simulateWeek(state: GameState): GameState {
     });
   }
 
-  // Update player rating based on totalBO
+  // Aging & retirement (1 week of aging per simulated week)
+  const aged = ageAndRetireTalents(talents, 1);
+  talents = aged.talents;
+  aged.retired.forEach(t => news.push({ week: newWeek, year: newYear, text: `${t.name} retires after ${t.movies} films. A new face emerges.` }));
+
+  // AI rivals attempt to start new productions
+  const aiResult = aiProduceMovies({ ...state, movies, franchises, talents, player }, newWeek, newYear);
+  movies = aiResult.state.movies;
+  franchises = aiResult.state.franchises;
+
+  // Update player rating
   const stars = player.totalBO >= 200 ? 5 : player.totalBO >= 80 ? 4 : player.totalBO >= 30 ? 3 : player.totalBO >= 8 ? 2 : 1;
   player.rating = stars;
 
   return {
-    ...state,
-    week: newWeek,
-    year: newYear,
-    player,
-    movies,
-    talents,
-    franchises,
+    ...state, week: newWeek, year: newYear, player, movies, talents, franchises,
     newsLog: [...news, ...state.newsLog].slice(0, 100),
   };
 }
