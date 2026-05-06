@@ -13,6 +13,33 @@ export type DealType = 'actor_favored' | 'middle' | 'studio_favored';
 export type ContractKind = 'single' | 'pack3' | 'hold5y';
 export type HairStyle = 'short' | 'long' | 'curly' | 'wavy' | 'buzz' | 'bun' | 'bald';
 export type FacialHair = 'none' | 'mustache' | 'goatee' | 'beard' | 'stubble';
+export type ReleaseStrategy = 'theatrical' | 'streaming' | 'hybrid';
+export type TierPeriod = 'monthly' | 'quarterly' | 'biannual' | 'yearly';
+
+export interface SubscriptionTier {
+  id: string;
+  name: string;        // e.g. "Basic" / "Standard" / "Premium" / "Family"
+  period: TierPeriod;
+  price: number;       // $/period
+  screens: number;     // simultaneous screens
+  users: number;       // profiles allowed
+  isExclusive: boolean;// gates premium-tier-only catalog (deferred for MVP, flag carried)
+}
+
+export interface StreamingService {
+  id: string;
+  studioId: string;
+  name: string;
+  tiers: SubscriptionTier[];
+  subscribers: number;          // total active subs across tiers
+  tierSubscribers: Record<string, number>; // tierId → sub count
+  monthlyRevenue: number;       // last computed monthly run-rate ($M)
+  reputation: number;           // 0..100
+  catalogMovieIds: string[];    // movie ids included in this service
+  launchedYear: number;
+  launchedWeek: number;
+  history: { week: number; year: number; subscribers: number; revenue: number }[];
+}
 
 export interface Talent {
   id: string;
@@ -81,6 +108,9 @@ export interface Movie {
   fatiguePenalty: number;   // -% applied at release (0 if none)
   chemistryBonus: number;   // +% applied at release (cast color chemistry)
   holidayBonus: number;     // +% applied at release (0 if none)
+  releaseStrategy?: ReleaseStrategy; // theatrical (default) | streaming (exclusive) | hybrid (theatre→streaming)
+  streamingWindowWeeks?: number;     // for hybrid: weeks after theatrical release before adding to streaming
+  inStreamingServiceIds?: string[];  // services currently carrying this title
 }
 
 export interface Studio {
@@ -116,4 +146,6 @@ export interface GameState {
   newsLog: { week: number; year: number; text: string }[];
   // Pairwise studio relationship score, key = relKey(idA, idB), -100 (rival) .. +100 (friend)
   relationships: Record<string, number>;
+  // Streaming services launched by studios in the world
+  streamingServices: StreamingService[];
 }

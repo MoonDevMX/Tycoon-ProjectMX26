@@ -1,6 +1,17 @@
 # Moon Cinema Tycoon — PRD
 
-## Iteration 4 Updates (Latest — "Foundation Expansion")
+## Iteration 5 Updates (Latest — "Streaming Services")
+- **Streaming service system**: Studios can now launch their own streaming platform for $200M one-time cost.
+- **Subscription tiers**: Configure 1-4 tiers (Basic/Standard/Premium/Ultimate) with customizable pricing ($4.99-$24.99), billing period (Monthly/3-Month/6-Month/Yearly), screen limits (1-6), profile limits (1-8), and tier-exclusive content gating.
+- **Subscriber growth simulation**: Weekly subscriber changes based on catalog size, reputation, and tier pricing. Services with more content and better reputation grow faster.
+- **Monthly revenue tracking**: Revenue calculated from subscriber count × average tier pricing with churn modeling.
+- **AI streaming services**: 4 rival studios randomly launch streaming platforms with procedurally generated names (e.g., "Apex Plus", "Vermillion On Demand") and compete for subscribers.
+- **Industry leaderboard**: `/streaming` page shows all streaming services ranked by subscriber count with revenue per month.
+- **Hybrid release strategy**: Movies can now be set to "theatrical", "streaming", or "hybrid" release strategy (future: affects box office vs streaming revenue split).
+- **Streaming catalog management**: Released movies automatically become available for streaming on the studio's service.
+- **Dashboard integration**: New "Streaming" button in My Studio section with service count indicator.
+
+## Iteration 4 Updates ("Foundation Expansion")
 - **15 studios industry-wide**: player + 14 named rivals. STUDIO_LOGOS expanded to 15 distinct entries; rival assignment skips the player's chosen logo.
 - **Color spec compliance**: `gold` → `yellow`. ColorTrait set is now Red/Blue/Yellow/Purple/Green/Orange. Save migration translates legacy `gold` saves on load (STORAGE_KEY bumped to v4).
 - **Balanced 600-talent pool**: 17 per role × 6 roles × 6 colors ≈ 612 talents. Age cohorts (30% young 22-32 / 50% mid 33-55 / 20% veteran 56-72), gender field on every talent, color quotas guarantee ≥100 per color. Yearly refresh tops up any color deficit and seeds 1 young + 1 mid per role.

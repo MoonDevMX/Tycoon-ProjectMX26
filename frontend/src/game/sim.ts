@@ -1,5 +1,5 @@
-import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role } from './types';
-import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace } from './data';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy } from './types';
+import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs } from './data';
 
 // Per-color, per-role talent counts (yields ~100 per color, ~600 total)
 const ROLE_COUNTS_PER_COLOR: Record<Role, number> = {
@@ -96,10 +96,34 @@ export function newGame(playerName: string, logoIdx: number): GameState {
   const allStudioIds = [player.id, ...rivals.map(r => r.id)];
   const relationships = buildInitialRelationships(allStudioIds);
 
+  // Seed 4 rivals with active streaming services so the player has competitors on Day 1.
+  const seededRivalIdxs = [0, 3, 6, 9].map(i => i % rivals.length);
+  const streamingServices: StreamingService[] = seededRivalIdxs.map(i => {
+    const r = rivals[i];
+    const tiers = defaultTiers().map(t => ({ ...t, price: +(t.price * (0.85 + Math.random() * 0.4)).toFixed(2) }));
+    const subscribers = randInt(2_000_000, 18_000_000);
+    const tierSubs: Record<string, number> = {};
+    tiers.forEach((t, ix) => { tierSubs[t.id] = Math.round(subscribers * [0.5, 0.35, 0.15][ix]); });
+    return {
+      id: uid('ss_'),
+      studioId: r.id,
+      name: genServiceName(r.name),
+      tiers,
+      subscribers,
+      tierSubscribers: tierSubs,
+      monthlyRevenue: +(subscribers * 12 / 1_000_000).toFixed(2),
+      reputation: randInt(40, 75),
+      catalogMovieIds: [],
+      launchedYear: 0,
+      launchedWeek: 1,
+      history: [],
+    };
+  });
+
   return {
     initialized: true, week: 1, year: 1, player, rivals,
-    movies: [], talents, franchises, audience, relationships,
-    newsLog: [{ week: 1, year: 1, text: `${player.name} opens its doors. The lights are on across 15 studios industry-wide.` }],
+    movies: [], talents, franchises, audience, relationships, streamingServices,
+    newsLog: [{ week: 1, year: 1, text: `${player.name} opens its doors. The lights are on across 15 studios industry-wide. ${streamingServices.length} streaming rivals are already broadcasting.` }],
   };
 }
 
@@ -114,6 +138,8 @@ export interface CreateMovieArgs {
   writerId: string; directorId: string;
   cast: { talentId: string; role: Movie['cast'][number]['role']; dealType: DealType; contractKind?: import('./types').ContractKind }[];
   marketingBudget: number;
+  releaseStrategy?: ReleaseStrategy;
+  streamingWindowWeeks?: number;
 }
 
 export function createMovie(state: GameState, args: CreateMovieArgs): { state: GameState; movie?: Movie; error?: string } {
@@ -177,11 +203,97 @@ export function createMovie(state: GameState, args: CreateMovieArgs): { state: G
     iconKey: GENRE_ICON[args.genre].icon, iconBg: GENRE_ICON[args.genre].bg,
     awards: 0, plot: genPlot(),
     fatiguePenalty: 0, chemistryBonus: 0, holidayBonus: 0,
+    releaseStrategy: args.releaseStrategy || 'theatrical',
+    streamingWindowWeeks: args.streamingWindowWeeks ?? (args.releaseStrategy === 'hybrid' ? 12 : undefined),
+    inStreamingServiceIds: [],
   };
 
   const updatedPlayer = { ...player, cash: +(player.cash - totalBudgetB).toFixed(3) };
   const updatedFranchises = state.franchises.map(f => f.id === franchiseId ? { ...f, movieIds: [...f.movieIds, movie.id] } : f);
   return { state: { ...state, player: updatedPlayer, movies: [...state.movies, movie], franchises: updatedFranchises }, movie };
+}
+
+// ---------- Player streaming service operations ----------
+
+export interface LaunchStreamingArgs { name: string; tiers: import('./types').SubscriptionTier[]; }
+
+export function launchPlayerStreamingService(state: GameState, args: LaunchStreamingArgs): { state: GameState; service?: StreamingService; error?: string } {
+  if ((state.streamingServices || []).some(s => s.studioId === state.player.id)) {
+    return { state, error: 'You already operate a streaming service.' };
+  }
+  const cost = 0.2; // $200M (in $B)
+  if (state.player.cash < cost) return { state, error: `Need $${(cost * 1000).toFixed(0)}M to launch (have $${(state.player.cash * 1000).toFixed(0)}M).` };
+  if (!args.name.trim()) return { state, error: 'Service needs a name.' };
+  if (!args.tiers.length) return { state, error: 'At least one subscription tier is required.' };
+
+  const service: StreamingService = {
+    id: uid('ss_'),
+    studioId: state.player.id,
+    name: args.name.trim(),
+    tiers: args.tiers.map(t => ({ ...t })),
+    subscribers: 0,
+    tierSubscribers: Object.fromEntries(args.tiers.map(t => [t.id, 0])),
+    monthlyRevenue: 0,
+    reputation: 30,
+    catalogMovieIds: state.movies.filter(m => m.studioId === state.player.id && m.status === 'released').map(m => m.id),
+    launchedYear: state.year,
+    launchedWeek: state.week,
+    history: [],
+  };
+  // Mark already-released player titles as carried by the new service
+  const updatedMovies = state.movies.map(m => {
+    if (m.studioId !== state.player.id || m.status !== 'released') return m;
+    return { ...m, inStreamingServiceIds: [...(m.inStreamingServiceIds || []), service.id] };
+  });
+  const updatedPlayer = { ...state.player, cash: +(state.player.cash - cost).toFixed(3) };
+  const newsLog = [{ week: state.week, year: state.year, text: `${service.name} launches — ${state.player.name} enters the streaming wars.` }, ...state.newsLog].slice(0, 100);
+  return {
+    state: { ...state, player: updatedPlayer, movies: updatedMovies, streamingServices: [...(state.streamingServices || []), service], newsLog },
+    service,
+  };
+}
+
+export function updatePlayerStreamingService(state: GameState, serviceId: string, patch: Partial<Pick<StreamingService, 'name' | 'tiers'>>): { state: GameState; error?: string } {
+  const idx = (state.streamingServices || []).findIndex(s => s.id === serviceId && s.studioId === state.player.id);
+  if (idx < 0) return { state, error: 'Service not found.' };
+  const services = state.streamingServices.slice();
+  const cur = services[idx];
+  const next: StreamingService = { ...cur };
+  if (patch.name !== undefined) next.name = patch.name.trim() || cur.name;
+  if (patch.tiers !== undefined) {
+    next.tiers = patch.tiers.map(t => ({ ...t }));
+    // Reset tier subscribers for any new tiers
+    const newTierSubs: Record<string, number> = {};
+    next.tiers.forEach(t => { newTierSubs[t.id] = cur.tierSubscribers?.[t.id] ?? 0; });
+    next.tierSubscribers = newTierSubs;
+  }
+  services[idx] = next;
+  return { state: { ...state, streamingServices: services } };
+}
+
+export function addMovieToStreaming(state: GameState, serviceId: string, movieId: string): { state: GameState; error?: string } {
+  const svcIdx = (state.streamingServices || []).findIndex(s => s.id === serviceId && s.studioId === state.player.id);
+  if (svcIdx < 0) return { state, error: 'Service not found.' };
+  const movie = state.movies.find(m => m.id === movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+  if (movie.studioId !== state.player.id) return { state, error: 'You can only add your own studio\'s titles for free. Licensing is coming soon.' };
+  const services = state.streamingServices.slice();
+  const cur = { ...services[svcIdx], catalogMovieIds: [...services[svcIdx].catalogMovieIds] };
+  if (cur.catalogMovieIds.includes(movieId)) return { state, error: 'Title already on this service.' };
+  cur.catalogMovieIds.push(movieId);
+  services[svcIdx] = cur;
+  const updatedMovies = state.movies.map(m => m.id === movieId ? { ...m, inStreamingServiceIds: [...(m.inStreamingServiceIds || []), serviceId] } : m);
+  return { state: { ...state, streamingServices: services, movies: updatedMovies } };
+}
+
+export function removeMovieFromStreaming(state: GameState, serviceId: string, movieId: string): { state: GameState } {
+  const services = (state.streamingServices || []).map(s => s.id === serviceId
+    ? { ...s, catalogMovieIds: s.catalogMovieIds.filter(id => id !== movieId) }
+    : s);
+  const movies = state.movies.map(m => m.id === movieId
+    ? { ...m, inStreamingServiceIds: (m.inStreamingServiceIds || []).filter(sid => sid !== serviceId) }
+    : m);
+  return { state: { ...state, streamingServices: services, movies } };
 }
 
 function ageAndRetireTalents(talents: Talent[], weeks: number): { talents: Talent[]; retired: Talent[]; replacements: Talent[] } {
@@ -290,6 +402,22 @@ export function simulateWeek(state: GameState): GameState {
   let franchises = state.franchises.map(f => ({ ...f }));
   let talents = state.talents.map(t => ({ ...t, growthLog: [...t.growthLog] }));
   const relationships: Record<string, number> = { ...(state.relationships || {}) };
+  let streamingServices = (state.streamingServices || []).map(s => ({
+    ...s,
+    tiers: s.tiers.map(t => ({ ...t })),
+    tierSubscribers: { ...(s.tierSubscribers || {}) },
+    catalogMovieIds: [...(s.catalogMovieIds || [])],
+    history: [...(s.history || [])],
+  }));
+
+  // Helper: add a movie to the studio's own service catalog (no-op if no service / already present)
+  const addToOwnService = (m: Movie) => {
+    const svc = streamingServices.find(s => s.studioId === m.studioId);
+    if (!svc) return;
+    if (svc.catalogMovieIds.includes(m.id)) return;
+    svc.catalogMovieIds.push(m.id);
+    m.inStreamingServiceIds = [...(m.inStreamingServiceIds || []), svc.id];
+  };
 
   const holiday = holidayFor(newWeek);
 
@@ -353,7 +481,8 @@ export function simulateWeek(state: GameState): GameState {
         const marketingMult = 0.55 + Math.min(2.2, m.marketingBudget / 25);
         const fameMult = 0.7 + (avgCastFame / 100) * 0.7;
         const criticMult = m.criticScore >= 90 ? 1.6 : m.criticScore >= 80 ? 1.3 : m.criticScore >= 70 ? 1.05 : m.criticScore >= 55 ? 0.8 : 0.5;
-        const opening = (40 + Math.random() * 30) * marketingMult * fameMult * criticMult * franchiseMult * fit * (1 + chemBonus) * holidayMult;
+        const isStreamingExclusive = m.releaseStrategy === 'streaming';
+        const opening = isStreamingExclusive ? 0 : (40 + Math.random() * 30) * marketingMult * fameMult * criticMult * franchiseMult * fit * (1 + chemBonus) * holidayMult;
         const openingB = +(opening / 1000).toFixed(4);
         m.weeklyBO.push(openingB);
         m.boxOffice = openingB;
@@ -361,7 +490,13 @@ export function simulateWeek(state: GameState): GameState {
         m.releaseWeek = newWeek; m.releaseYear = newYear;
         m.reviews = generateReviews(m.criticScore);
 
-        // Studio gets BO minus cast BO percentages
+        // Streaming-exclusive: auto-add to studio's service catalog (if any) at release.
+        // Hybrid: catalog-add scheduled later (after streamingWindowWeeks). Theatrical: never auto-added.
+        if (m.releaseStrategy === 'streaming') {
+          addToOwnService(m);
+        }
+
+        // Studio gets BO minus cast BO percentages (zero on streaming-exclusives)
         const castCutFraction = m.cast.reduce((a, c) => a + (c.boPercent || 0), 0) / 100;
         const studioCut = openingB * (1 - castCutFraction);
         // Cast members earn the BO cut
@@ -422,6 +557,17 @@ export function simulateWeek(state: GameState): GameState {
         const studioCut = decayed * (1 - castCutFraction);
         if (m.studioId === player.id) {
           player = { ...player, totalBO: +(player.totalBO + decayed).toFixed(3), cash: +(player.cash + studioCut).toFixed(3) };
+        }
+      }
+      // Hybrid release: after the streaming window expires, auto-add to the studio's service catalog.
+      if (m.releaseStrategy === 'hybrid' && (!m.inStreamingServiceIds || m.inStreamingServiceIds.length === 0)) {
+        const window = m.streamingWindowWeeks ?? 12;
+        const weeksSinceRelease = (newYear - m.releaseYear) * WEEKS_PER_YEAR + (newWeek - m.releaseWeek);
+        if (weeksSinceRelease >= window) {
+          addToOwnService(m);
+          if (m.studioId === player.id) {
+            news.push({ week: newWeek, year: newYear, text: `${m.title} hits streaming after a ${window}-week theatrical window.` });
+          }
         }
       }
     }
@@ -492,8 +638,41 @@ export function simulateWeek(state: GameState): GameState {
   const stars = player.totalBO >= 200 ? 5 : player.totalBO >= 80 ? 4 : player.totalBO >= 30 ? 3 : player.totalBO >= 8 ? 2 : 1;
   player.rating = stars;
 
+  // ---------- Streaming services weekly tick ----------
+  streamingServices.forEach(svc => {
+    const owner = svc.studioId === player.id ? player : (state.rivals.find(r => r.id === svc.studioId) || null);
+    const ownerRep = owner ? Math.min(100, Math.round((owner.rating || 1) * 12 + Math.min(60, owner.awards || 0) * 0.7)) : 50;
+    const catalogMovies = movies.filter(mm => svc.catalogMovieIds.includes(mm.id));
+    const catalogQuality = catalogMovies.length
+      ? +(catalogMovies.reduce((a, b) => a + (b.criticScore || 60), 0) / catalogMovies.length).toFixed(1)
+      : 55;
+    const catalogSize = catalogMovies.length;
+    const weeksRunning = (newYear - svc.launchedYear) * WEEKS_PER_YEAR + (newWeek - svc.launchedWeek);
+
+    const out = recomputeStreamingSubs({
+      service: svc,
+      catalogQuality,
+      catalogSize,
+      studioReputation: ownerRep,
+      population: 1,
+      weeksRunning,
+    });
+    svc.subscribers = out.totalSubs;
+    svc.tierSubscribers = out.tierSubs;
+    svc.monthlyRevenue = out.monthlyRevenue;
+    svc.reputation = Math.min(100, Math.max(20, Math.round(0.6 * catalogQuality + 0.4 * ownerRep)));
+    svc.history.push({ week: newWeek, year: newYear, subscribers: svc.subscribers, revenue: svc.monthlyRevenue });
+    if (svc.history.length > 96) svc.history.shift();
+
+    // Weekly cash inflow = monthlyRevenue / 4 (in $M → $B)
+    const weeklyCashB = +(svc.monthlyRevenue / 4 / 1000).toFixed(4);
+    if (svc.studioId === player.id) {
+      player = { ...player, cash: +(player.cash + weeklyCashB).toFixed(3) };
+    }
+  });
+
   return {
-    ...state, week: newWeek, year: newYear, player, movies, talents, franchises, relationships,
+    ...state, week: newWeek, year: newYear, player, movies, talents, franchises, relationships, streamingServices,
     newsLog: [...news, ...state.newsLog].slice(0, 100),
   };
 }

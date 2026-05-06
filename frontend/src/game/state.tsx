@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { GameState, Talent, Gender } from './types';
-import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov } from './sim';
+import { GameState, Talent, Gender, Movie } from './types';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, LaunchStreamingArgs } from './sim';
 
 const STORAGE_KEY = 'mooncinema_save_v4';
 const LEGACY_KEYS = ['mooncinema_save_v3'];
 
-// Migrate older saves: rename gold→yellow, add gender/relationships if missing.
+// Migrate older saves: rename gold→yellow, add gender/relationships/streamingServices if missing.
 function migrate(raw: any): GameState {
   const s = raw as GameState;
   // Talents: gold→yellow + gender backfill
@@ -26,6 +26,15 @@ function migrate(raw: any): GameState {
     (s as any).audience = (s as any).audience.map((a: any) => ({ ...a, preferredColor: a.preferredColor === 'gold' ? 'yellow' : a.preferredColor }));
   }
   if (!s.relationships) s.relationships = {};
+  if (!Array.isArray(s.streamingServices)) s.streamingServices = [];
+  // Movies: ensure releaseStrategy + inStreamingServiceIds present
+  if (Array.isArray(s.movies)) {
+    s.movies = s.movies.map((m: Movie) => ({
+      ...m,
+      releaseStrategy: m.releaseStrategy || 'theatrical',
+      inStreamingServiceIds: m.inStreamingServiceIds || [],
+    }));
+  }
   return s;
 }
 
@@ -39,6 +48,10 @@ type Ctx = {
   simulateWeek: () => void;
   simulateMultiple: (weeks: number) => void;
   createMovie: typeof createMov;
+  launchStreamingService: (args: LaunchStreamingArgs) => { error?: string };
+  updateStreamingService: (id: string, patch: Parameters<typeof updateSvc>[2]) => { error?: string };
+  addMovieToStreaming: (serviceId: string, movieId: string) => { error?: string };
+  removeMovieFromStreaming: (serviceId: string, movieId: string) => void;
 };
 
 const GameCtx = createContext<Ctx | null>(null);
@@ -121,8 +134,48 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return result;
   }, [persist]);
 
+  const launchStreamingService = useCallback((args: LaunchStreamingArgs) => {
+    if (!state) return { error: 'No game.' };
+    const r = launchSvc(state, args);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const updateStreamingService = useCallback((id: string, patch: Parameters<typeof updateSvc>[2]) => {
+    if (!state) return { error: 'No game.' };
+    const r = updateSvc(state, id, patch);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const addMovieToStreaming = useCallback((serviceId: string, movieId: string) => {
+    if (!state) return { error: 'No game.' };
+    const r = addToStream(state, serviceId, movieId);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const removeMovieFromStreaming = useCallback((serviceId: string, movieId: string) => {
+    if (!state) return;
+    const r = removeFromStream(state, serviceId, movieId);
+    setStateInner(r.state);
+    persist(r.state);
+  }, [state, persist]);
+
   return (
-    <GameCtx.Provider value={{ state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie }}>
+    <GameCtx.Provider value={{
+      state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie,
+      launchStreamingService, updateStreamingService, addMovieToStreaming, removeMovieFromStreaming,
+    }}>
       {children}
     </GameCtx.Provider>
   );

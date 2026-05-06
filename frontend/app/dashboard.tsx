@@ -150,13 +150,13 @@ export default function Dashboard() {
         </View>
         <View style={s.row2}>
           <GreyButton
-            label="Awards"
-            sublabel="4 award systems"
-            onPress={() => router.push('/awards')}
+            label="Streaming"
+            sublabel={`${(state.streamingServices || []).length} services`}
+            onPress={() => router.push('/streaming')}
             style={{ flex: 1 }}
-            icon="trophy"
-            iconColor={T.yellow}
-            testID="awards-btn"
+            icon="play-circle"
+            iconColor={T.magenta}
+            testID="streaming-btn"
           />
           <GreyButton
             label="Rival Studios"
@@ -167,6 +167,18 @@ export default function Dashboard() {
             iconColor={T.orange}
             testID="rivals-btn"
           />
+        </View>
+        <View style={s.row2}>
+          <GreyButton
+            label="Awards"
+            sublabel="4 award systems"
+            onPress={() => router.push('/awards')}
+            style={{ flex: 1 }}
+            icon="trophy"
+            iconColor={T.yellow}
+            testID="awards-btn"
+          />
+          <View style={{ flex: 1 }} />
         </View>
 
         {/* News feed */}

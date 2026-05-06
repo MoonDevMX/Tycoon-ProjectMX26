@@ -1,4 +1,4 @@
-import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait, HairStyle, FacialHair, ContractKind, Talent, DealType, Gender, Relationship } from './types';
+import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait, HairStyle, FacialHair, ContractKind, Talent, DealType, Gender, Relationship, SubscriptionTier, TierPeriod, StreamingService } from './types';
 
 export const GENRES: Genre[] = ['Action', 'Drama', 'Comedy', 'Horror', 'Sci-Fi', 'Romance', 'Thriller', 'Animation', 'Fantasy', 'Mystery'];
 export const TYPES: MovieType[] = GENRES;
@@ -297,4 +297,98 @@ export function dealTerms(baseSalary: number, type: 'actor_favored' | 'middle' |
   if (type === 'actor_favored')   return { salary: +(baseSalary * 1.4).toFixed(2), boPercent: 6 };
   if (type === 'studio_favored')  return { salary: +(baseSalary * 0.7).toFixed(2), boPercent: 0 };
   return                          { salary: +baseSalary.toFixed(2), boPercent: 2.5 };
+}
+
+
+// ---------------- STREAMING SERVICES ----------------
+// Subscription tier helpers and procedural service names.
+export const TIER_PERIOD_MONTHS: Record<TierPeriod, number> = {
+  monthly: 1,
+  quarterly: 3,
+  biannual: 6,
+  yearly: 12,
+};
+export const TIER_PERIOD_LABEL: Record<TierPeriod, string> = {
+  monthly: 'Monthly',
+  quarterly: '3-Month',
+  biannual: '6-Month',
+  yearly: 'Yearly',
+};
+
+// Generate the player's three default starter tiers (editable on launch).
+export function defaultTiers(): SubscriptionTier[] {
+  return [
+    { id: uid('tier_'), name: 'Basic',    period: 'monthly', price:  9.99, screens: 1, users: 1, isExclusive: false },
+    { id: uid('tier_'), name: 'Standard', period: 'monthly', price: 14.99, screens: 2, users: 4, isExclusive: false },
+    { id: uid('tier_'), name: 'Premium',  period: 'monthly', price: 19.99, screens: 4, users: 6, isExclusive: true  },
+  ];
+}
+
+const SERVICE_SUFFIX = ['+', ' Stream', ' Now', ' Play', ' Plus', ' One', ' Reel', ' Flix', ' On Demand', ' Channel'];
+export function genServiceName(studioName: string): string {
+  // Take the first word of the studio name + a streaming-y suffix
+  const first = studioName.split(/\s+/)[0] || studioName;
+  return first + pick(SERVICE_SUFFIX);
+}
+
+export function effectiveMonthlyPrice(t: SubscriptionTier): number {
+  return t.price / TIER_PERIOD_MONTHS[t.period];
+}
+
+// Compute weekly subscriber growth for a service.
+// Returns the new total subscriber count + per-tier breakdown.
+export function recomputeStreamingSubs(args: {
+  service: StreamingService;
+  catalogQuality: number;   // 0..100 — average critic score of catalog
+  catalogSize: number;      // count of titles
+  studioReputation: number; // 0..100
+  population: number;       // 0..1 normalised target audience reachable
+  weeksRunning: number;
+}): { totalSubs: number; tierSubs: Record<string, number>; monthlyRevenue: number } {
+  const { service, catalogQuality, catalogSize, studioReputation, weeksRunning } = args;
+  if (!service.tiers.length) return { totalSubs: 0, tierSubs: {}, monthlyRevenue: 0 };
+
+  // Demand multiplier from catalog & reputation
+  const sizeFactor = Math.min(1, catalogSize / 25);            // saturates around 25 titles
+  const qualityFactor = Math.max(0, (catalogQuality - 40) / 60); // 0 below 40, 1 at 100
+  const repFactor = Math.max(0, studioReputation / 100);
+  const desirability = (0.45 * sizeFactor + 0.35 * qualityFactor + 0.2 * repFactor); // 0..1
+
+  // Each tier's draw is inversely related to its effective monthly price.
+  const baseDrawPerTier = service.tiers.map(t => {
+    const effPrice = effectiveMonthlyPrice(t);
+    const valueScore = Math.max(0.2, (1 / Math.max(2, effPrice)) * 30);  // cheap = high draw
+    const benefitScore = Math.min(2, 0.5 + t.screens * 0.15 + t.users * 0.1);
+    return valueScore * benefitScore * (t.isExclusive ? 0.85 : 1.0);
+  });
+  const totalDraw = baseDrawPerTier.reduce((a, b) => a + b, 0) || 1;
+
+  // World market is bounded — assume up to 80M households reachable per service ceiling
+  const ceiling = 80_000_000;
+  const targetTotal = Math.round(ceiling * desirability * (0.4 + Math.min(1, weeksRunning / 96) * 0.6));
+
+  // Smooth toward target
+  const current = service.subscribers || 0;
+  const drift = (targetTotal - current) * 0.07; // ~7% per week toward target
+  const churn = current * 0.012;                // 1.2% weekly churn
+  const newTotal = Math.max(0, Math.round(current + drift - churn));
+
+  const tierSubs: Record<string, number> = {};
+  service.tiers.forEach((t, i) => {
+    tierSubs[t.id] = Math.round(newTotal * (baseDrawPerTier[i] / totalDraw));
+  });
+
+  // Revenue: each tier contributes (subs × monthly-equivalent price)
+  let monthlyRevenue = 0;
+  service.tiers.forEach((t, i) => {
+    const subs = tierSubs[t.id] || 0;
+    monthlyRevenue += subs * effectiveMonthlyPrice(t);
+  });
+  // Convert to $M
+  monthlyRevenue = +(monthlyRevenue / 1_000_000).toFixed(3);
+  return { totalSubs: newTotal, tierSubs, monthlyRevenue };
+}
+
+export function streamingLaunchCost(): number {
+  return 0.2; // $200M (in $B) one-time setup cost
 }
