@@ -1,13 +1,14 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ScrollView, Modal, Platform, Alert, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState, useMemo, useEffect } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
+import { useMovieDraft } from '../src/game/draft';
 import { T } from '../src/ui/theme';
 import { TopBar, Avatar } from '../src/ui/components';
-import { ColorTrait, Gender, Talent } from '../src/game/types';
-import { COLORS, COLOR_HEX, COLOR_LABEL } from '../src/game/data';
+import { ColorTrait, Gender, Talent, Role } from '../src/game/types';
+import { COLORS, COLOR_HEX, COLOR_LABEL, effectiveSkillFor } from '../src/game/data';
 import { calculateTalentExpectations, calculateAcceptance, talentAvailability } from '../src/game/sim';
 
 function notify(title: string, msg: string) {
@@ -75,17 +76,27 @@ function prettyRole(r: string) {
 
 export default function TalentScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ selectMode?: string; castIdx?: string; genre?: string }>();
   const { state, hireTalent, fireTalent } = useGame();
+  const { draft, setDraft } = useMovieDraft();
 
-  const [role, setRole] = useState<RoleFilter>('all');
+  // Selection mode: when arriving from /create-movie, talent DB acts as a picker.
+  // Possible values: 'writer' | 'director' | 'cast'. castIdx specifies which cast slot.
+  const selectMode = (params.selectMode as 'writer' | 'director' | 'cast' | undefined) || undefined;
+  const castIdx = params.castIdx ? parseInt(params.castIdx as string, 10) : undefined;
+  const genreFilter = (params.genre as string) || draft.genre;
+
+  // Auto-set role filter based on selectMode
+  const initialRole: RoleFilter = selectMode === 'writer' ? 'writer' : selectMode === 'director' ? 'director' : 'all';
+  const [role, setRole] = useState<RoleFilter>(initialRole);
   const [gender, setGender] = useState<'any' | Gender>('any');
   const [color, setColor] = useState<'any' | ColorTrait>('any');
   const [ageBand, setAgeBand] = useState<AgeBand>('any');
   const [starBand, setStarBand] = useState<StarBand>('any');
   const [status, setStatus] = useState<StatusBand>('any');
-  const [sortKey, setSortKey] = useState<SortKey>('skill');
+  const [sortKey, setSortKey] = useState<SortKey>(selectMode ? 'fame' : 'skill');
   const [search, setSearch] = useState('');
-  
+
   // Hire modal state
   const [hireModal, setHireModal] = useState<Talent | null>(null);
   const [numMovies, setNumMovies] = useState(2);
@@ -104,7 +115,22 @@ export default function TalentScreen() {
   const data = useMemo(() => {
     if (!state) return [];
     let arr = state.talents.filter(t => !t.retired);
-    arr = arr.filter(t => matchRole(t, role));
+
+    // If in selection mode, force role filter and exclude unavailable talents
+    if (selectMode) {
+      if (selectMode === 'writer') arr = arr.filter(t => t.role === 'writer');
+      else if (selectMode === 'director') arr = arr.filter(t => t.role === 'director');
+      else if (selectMode === 'cast') arr = arr.filter(t => t.role === 'actor' || t.role === 'actress');
+      // Hide retired + in-production + others' contracts (your roster + free agents OK)
+      arr = arr.filter(t => {
+        const av = talentAvailability(t, state.week, state.year);
+        if (!av.available) return false;
+        if (t.underContract && t.underContract.studioId !== state.player.id) return false;
+        return true;
+      });
+    } else {
+      arr = arr.filter(t => matchRole(t, role));
+    }
     if (gender !== 'any') arr = arr.filter(t => t.gender === gender);
     if (color !== 'any') arr = arr.filter(t => t.colorTrait === color);
     if (ageBand !== 'any') {
@@ -117,11 +143,10 @@ export default function TalentScreen() {
       else if (starBand === 'mid') arr = arr.filter(t => t.fame >= 40 && t.fame < 70);
       else arr = arr.filter(t => t.fame < 40);
     }
-    if (status !== 'any') {
+    if (status !== 'any' && !selectMode) {
       arr = arr.filter(t => {
         const av = talentAvailability(t, state.week, state.year);
         const isMine = t.underContract?.studioId === state.player.id;
-        const isOther = !!t.underContract && !isMine;
         if (status === 'available') return av.available && !t.underContract;
         if (status === 'free_agent') return !t.underContract;
         if (status === 'mine') return isMine;
@@ -135,19 +160,26 @@ export default function TalentScreen() {
       arr = arr.filter(t => t.name.toLowerCase().includes(q));
     }
     
-    // Sort: HIRED FIRST, then by selected key
+    // Sort: HIRED FIRST (your roster) — esp. critical in selection mode
     arr = [...arr].sort((a, b) => {
       const aHired = a.underContract?.studioId === state.player.id ? 1 : 0;
       const bHired = b.underContract?.studioId === state.player.id ? 1 : 0;
       if (bHired !== aHired) return bHired - aHired; // Hired first
-      
+
+      if (selectMode) {
+        // In selection mode, sort by genre-fit (effective skill for current draft genre)
+        const ea = effectiveSkillFor(a, genreFilter);
+        const eb = effectiveSkillFor(b, genreFilter);
+        if (eb !== ea) return eb - ea;
+      }
+
       if (sortKey === 'skill') return b.skill - a.skill;
       if (sortKey === 'fame') return b.fame - a.fame;
       if (sortKey === 'salary') return b.salary - a.salary;
       return a.age - b.age;
     });
     return arr;
-  }, [state, role, gender, color, ageBand, starBand, status, sortKey, search]);
+  }, [state, role, gender, color, ageBand, starBand, status, sortKey, search, selectMode, genreFilter]);
 
   if (!state) return null;
 
@@ -193,9 +225,22 @@ export default function TalentScreen() {
     return '#E74C3C';
   };
 
+  // Selection mode handler — picks talent for the active create-movie draft and routes back
+  const handleSelect = (talent: Talent) => {
+    if (selectMode === 'writer') {
+      setDraft({ writerId: talent.id });
+    } else if (selectMode === 'director') {
+      setDraft({ directorId: talent.id });
+    } else if (selectMode === 'cast' && typeof castIdx === 'number') {
+      const nextCast = draft.cast.map((c, i) => i === castIdx ? { ...c, talentId: talent.id } : c);
+      setDraft({ cast: nextCast });
+    }
+    router.replace('/create-movie');
+  };
+
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
-      <TopBar title="Talent Database" onBack={() => router.back()} onHome={() => router.replace('/dashboard')} />
+      <TopBar title={selectMode ? `Pick ${selectMode === 'cast' ? `Cast Slot ${(castIdx ?? 0) + 1}` : selectMode.charAt(0).toUpperCase() + selectMode.slice(1)} (${genreFilter})` : 'Talent Database'} onBack={() => router.back()} onHome={() => router.replace('/dashboard')} />
       <View style={s.searchWrap}>
         <TextInput
           style={s.search}
@@ -270,7 +315,12 @@ export default function TalentScreen() {
                 <Text style={s.salary}>{item.salary.toFixed(1)}M</Text>
               </TouchableOpacity>
               <View style={s.actionBtns}>
-                {contractStatus === 'mine' ? (
+                {selectMode ? (
+                  <TouchableOpacity style={s.selectBtn} onPress={() => handleSelect(item)} testID={`select-${item.id}`}>
+                    <MaterialCommunityIcons name="check-bold" size={18} color={T.cardDark} />
+                    <Text style={s.selectBtnTxt}>SELECT</Text>
+                  </TouchableOpacity>
+                ) : contractStatus === 'mine' ? (
                   <TouchableOpacity style={s.fireBtn} onPress={() => handleFire(item)} testID={`fire-${item.id}`}>
                     <MaterialCommunityIcons name="account-off" size={20} color={T.orange} />
                   </TouchableOpacity>
@@ -464,6 +514,8 @@ const s = StyleSheet.create({
   actionBtns: { paddingLeft: 8 },
   hireBtn: { backgroundColor: T.green + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.green },
   fireBtn: { backgroundColor: T.orange + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.orange },
+  selectBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cyan, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, gap: 4, borderWidth: 1, borderColor: T.cyan },
+  selectBtnTxt: { color: T.cardDark, fontWeight: '900', fontSize: 11 },
   // Modal styles
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 16, width: '100%', maxWidth: 400, maxHeight: '90%', borderWidth: 2, borderColor: T.border },

@@ -152,10 +152,13 @@ export interface CreateMovieArgs {
   rating: Movie['rating']; runtime: number; brand: Movie['brand'];
   franchiseId?: string; parentMovieId?: string; crossoverFranchiseIds?: string[];
   writerId: string; directorId: string;
-  cast: { talentId: string; role: Movie['cast'][number]['role']; dealType: DealType; contractKind?: import('./types').ContractKind }[];
+  cast: { talentId: string; role: Movie['cast'][number]['role']; dealType: DealType; contractKind?: import('./types').ContractKind; roleName?: string; roleDescription?: string }[];
   marketingBudget: number;
   releaseStrategy?: ReleaseStrategy;
   streamingWindowWeeks?: number;
+  // For streaming-only releases: target service + tiers (player picks at creation)
+  streamingTargetServiceId?: string;
+  streamingTargetTierIds?: string[];
   // Player-chosen release date. If absent, default to filming + 0 (release as soon as production wraps).
   targetReleaseWeek?: number;
   targetReleaseYear?: number;
@@ -189,7 +192,7 @@ export function createMovie(state: GameState, args: CreateMovieArgs): { state: G
     const terms = dealTerms(t.salary, c.dealType);
     const ck = c.contractKind || 'single';
     const cm = contractTerms(ck).multiplier;
-    return { talentId: c.talentId, role: c.role, dealType: c.dealType, contractKind: ck, salary: +(terms.salary * cm).toFixed(2), boPercent: terms.boPercent };
+    return { talentId: c.talentId, role: c.role, dealType: c.dealType, contractKind: ck, salary: +(terms.salary * cm).toFixed(2), boPercent: terms.boPercent, roleName: c.roleName, roleDescription: c.roleDescription };
   }).filter(Boolean) as Movie['cast'];
   if (enrichedCast.length !== args.cast.length) return { state, error: 'A cast member is no longer available (retired)' };
 
@@ -224,11 +227,15 @@ export function createMovie(state: GameState, args: CreateMovieArgs): { state: G
 
   // Compute filming weeks (minimum production time)
   const filmingWeeks = Math.max(2, Math.round(args.runtime / 30) + 2);
-  // If player picked a target release date, weeksToRelease respects it (clamped to >= filmingWeeks)
+  // If player picked a target release date, weeksToRelease respects it (clamped to >= filmingWeeks).
+  // If onHold (no target), weeksToRelease is sentinel-large; the player must explicitly schedule later.
+  const onHold = !args.targetReleaseWeek || !args.targetReleaseYear;
   let weeksToRelease = filmingWeeks;
-  if (args.targetReleaseWeek && args.targetReleaseYear) {
-    const totalWeeks = (args.targetReleaseYear - state.year) * WEEKS_PER_YEAR + (args.targetReleaseWeek - state.week);
+  if (!onHold) {
+    const totalWeeks = (args.targetReleaseYear! - state.year) * WEEKS_PER_YEAR + (args.targetReleaseWeek! - state.week);
     weeksToRelease = Math.max(filmingWeeks, totalWeeks);
+  } else {
+    weeksToRelease = 999999; // effectively infinite — user must schedule later via setMovieReleaseDate
   }
 
   const title = (args.title?.trim()) || genTitleSubtitle(franchiseName!, args.brand, sequelNum);
@@ -247,6 +254,9 @@ export function createMovie(state: GameState, args: CreateMovieArgs): { state: G
     releaseStrategy: args.releaseStrategy || 'theatrical',
     streamingWindowWeeks: args.streamingWindowWeeks ?? (args.releaseStrategy === 'hybrid' ? 12 : undefined),
     inStreamingServiceIds: [],
+    streamingTargetServiceId: args.streamingTargetServiceId,
+    streamingTargetTierIds: args.streamingTargetTierIds,
+    onHold,
     targetReleaseWeek: args.targetReleaseWeek,
     targetReleaseYear: args.targetReleaseYear,
   };
@@ -336,6 +346,96 @@ export function deletePlayerStreamingService(state: GameState, serviceId: string
   const services = state.streamingServices.filter(s => s.id !== serviceId);
   const newsLog = [{ week: state.week, year: state.year, text: `${svc.name} shuts down. ${state.player.name} retires the service.` }, ...state.newsLog].slice(0, 100);
   return { state: { ...state, streamingServices: services, movies, newsLog } };
+}
+
+// License fee calculation for licensing other studios' movies into your streaming service
+// Based on movie box office, critic score, age, and license duration.
+export function computeLicenseFee(movie: Movie, yearsLicensed: number, currentWeek: number, currentYear: number): number {
+  const ageWeeks = (currentYear - movie.releaseYear) * WEEKS_PER_YEAR + (currentWeek - movie.releaseWeek);
+  const ageYears = Math.max(0, ageWeeks / WEEKS_PER_YEAR);
+  // Base fee scales with movie BO + critic score
+  const baseBO = Math.max(5, movie.boxOffice * 1000); // in $M
+  const criticMult = movie.criticScore / 70;
+  // Older movies are cheaper
+  const ageDecay = Math.max(0.25, 1 - ageYears * 0.12);
+  const yearMult = yearsLicensed; // linear scaling per year
+  // ~3% of BO per year * critic mult * age decay
+  const fee = baseBO * 0.03 * yearMult * criticMult * ageDecay;
+  return Math.max(2, +fee.toFixed(2));
+}
+
+export interface LicenseMovieArgs {
+  movieId: string;
+  yearsLicensed: number; // 1, 3, 5, 10
+  tierIds: string[];     // tiers where the licensed title is available; empty = all tiers
+}
+
+export function licenseMovieToStreaming(state: GameState, serviceId: string, args: LicenseMovieArgs): { state: GameState; error?: string; fee?: number } {
+  const svcIdx = (state.streamingServices || []).findIndex(s => s.id === serviceId && s.studioId === state.player.id);
+  if (svcIdx < 0) return { state, error: 'Service not found.' };
+  const movie = state.movies.find(m => m.id === args.movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+  if (movie.studioId === state.player.id) return { state, error: 'You can add your own titles for free.' };
+  if (movie.status !== 'released') return { state, error: 'Cannot license unreleased titles.' };
+  if (![1, 3, 5, 10].includes(args.yearsLicensed)) return { state, error: 'License duration must be 1, 3, 5, or 10 years.' };
+
+  const services = state.streamingServices.slice();
+  const cur = { ...services[svcIdx] };
+  const existingLicense = (cur.licensedMovies || []).find(l => l.movieId === args.movieId);
+  if (existingLicense) return { state, error: 'Already licensed on this service.' };
+
+  const fee = computeLicenseFee(movie, args.yearsLicensed, state.week, state.year);
+  const feeB = fee / 1000;
+  if (state.player.cash < feeB) return { state, error: `Need $${fee.toFixed(1)}M license fee (have $${(state.player.cash * 1000).toFixed(1)}M).`, fee };
+
+  // Compute expiration
+  let expW = state.week + args.yearsLicensed * WEEKS_PER_YEAR;
+  let expY = state.year;
+  while (expW > WEEKS_PER_YEAR) { expW -= WEEKS_PER_YEAR; expY += 1; }
+
+  cur.licensedMovies = [...(cur.licensedMovies || []), {
+    movieId: args.movieId,
+    expiresWeek: expW, expiresYear: expY,
+    tierIds: [...args.tierIds],
+    feePaid: fee, yearsLicensed: args.yearsLicensed,
+  }];
+  cur.catalogMovieIds = cur.catalogMovieIds.includes(args.movieId) ? cur.catalogMovieIds : [...cur.catalogMovieIds, args.movieId];
+  // Map per-tier access if specified
+  if (args.tierIds.length) {
+    cur.movieTierAccess = { ...(cur.movieTierAccess || {}), [args.movieId]: [...args.tierIds] };
+  }
+  services[svcIdx] = cur;
+  const updatedPlayer = { ...state.player, cash: +(state.player.cash - feeB).toFixed(3) };
+  // Note: we don't add this licensed movie to movie.inStreamingServiceIds because that field is for owner-controlled tracking.
+  const newsLog = [{ week: state.week, year: state.year, text: `${state.player.name} licenses ${movie.title} for ${args.yearsLicensed}y on ${cur.name} ($${fee.toFixed(1)}M).` }, ...state.newsLog].slice(0, 100);
+  return { state: { ...state, player: updatedPlayer, streamingServices: services, newsLog }, fee };
+}
+
+// Set or update a held movie's release date. The movie must belong to the player and be in production.
+export function setMovieReleaseDate(state: GameState, movieId: string, week: number, year: number): { state: GameState; error?: string } {
+  const movie = state.movies.find(m => m.id === movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+  if (movie.studioId !== state.player.id) return { state, error: 'Cannot reschedule another studio\'s movie.' };
+  if (movie.status === 'released') return { state, error: 'Movie already released.' };
+  const filmingWeeks = Math.max(2, Math.round(movie.runtime / 30) + 2);
+  const totalWeeks = (year - state.year) * WEEKS_PER_YEAR + (week - state.week);
+  if (totalWeeks < filmingWeeks) return { state, error: `Need at least ${filmingWeeks} weeks for filming.` };
+  const movies = state.movies.map(m => m.id === movieId
+    ? { ...m, targetReleaseWeek: week, targetReleaseYear: year, weeksToRelease: totalWeeks, onHold: false }
+    : m);
+  return { state: { ...state, movies } };
+}
+
+// Pull a movie back to "hold" — it stays in production indefinitely until rescheduled.
+export function holdMovie(state: GameState, movieId: string): { state: GameState; error?: string } {
+  const movie = state.movies.find(m => m.id === movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+  if (movie.studioId !== state.player.id) return { state, error: 'Cannot hold another studio\'s movie.' };
+  if (movie.status === 'released') return { state, error: 'Movie already released.' };
+  const movies = state.movies.map(m => m.id === movieId
+    ? { ...m, targetReleaseWeek: undefined, targetReleaseYear: undefined, weeksToRelease: 999999, onHold: true }
+    : m);
+  return { state: { ...state, movies } };
 }
 
 export function addMovieToStreaming(state: GameState, serviceId: string, movieId: string): { state: GameState; error?: string } {
@@ -662,7 +762,18 @@ export function simulateWeek(state: GameState): GameState {
     history: [...(s.history || [])],
   }));
 
-  // Helper: add a movie to the studio's own service catalog (no-op if no service / already present)
+  // Helper: add a movie to a specific service (with optional tier targeting). Returns true if added.
+  const addToServiceById = (m: Movie, svcId: string, tierIds?: string[]) => {
+    const svc = streamingServices.find(s => s.id === svcId);
+    if (!svc) return false;
+    if (!svc.catalogMovieIds.includes(m.id)) svc.catalogMovieIds.push(m.id);
+    if (tierIds && tierIds.length) {
+      svc.movieTierAccess = { ...(svc.movieTierAccess || {}), [m.id]: [...tierIds] };
+    }
+    m.inStreamingServiceIds = [...(m.inStreamingServiceIds || []), svc.id];
+    return true;
+  };
+  // Helper: add a movie to the studio's first owned service catalog (no-op if no service / already present)
   const addToOwnService = (m: Movie) => {
     const svc = streamingServices.find(s => s.studioId === m.studioId);
     if (!svc) return;
@@ -758,10 +869,15 @@ export function simulateWeek(state: GameState): GameState {
         m.releaseWeek = newWeek; m.releaseYear = newYear;
         m.reviews = generateReviews(m.criticScore);
 
-        // Streaming-exclusive: auto-add to studio's service catalog (if any) at release.
-        // Hybrid: catalog-add scheduled later (after streamingWindowWeeks). Theatrical: never auto-added.
+        // Streaming-exclusive: auto-add to the player-chosen service+tiers (or studio's first service for AI).
+        // Hybrid & Theatrical: NEVER auto-add. Player must license/add manually from streaming detail.
         if (m.releaseStrategy === 'streaming') {
-          addToOwnService(m);
+          if (m.streamingTargetServiceId) {
+            const ok = addToServiceById(m, m.streamingTargetServiceId, m.streamingTargetTierIds);
+            if (!ok) addToOwnService(m); // fallback if target service was deleted
+          } else {
+            addToOwnService(m);
+          }
         }
 
         // Studio gets BO minus cast BO percentages (zero on streaming-exclusives)
@@ -827,17 +943,7 @@ export function simulateWeek(state: GameState): GameState {
           player = { ...player, totalBO: +(player.totalBO + decayed).toFixed(3), cash: +(player.cash + studioCut).toFixed(3) };
         }
       }
-      // Hybrid release: after the streaming window expires, auto-add to the studio's service catalog.
-      if (m.releaseStrategy === 'hybrid' && (!m.inStreamingServiceIds || m.inStreamingServiceIds.length === 0)) {
-        const window = m.streamingWindowWeeks ?? 12;
-        const weeksSinceRelease = (newYear - m.releaseYear) * WEEKS_PER_YEAR + (newWeek - m.releaseWeek);
-        if (weeksSinceRelease >= window) {
-          addToOwnService(m);
-          if (m.studioId === player.id) {
-            news.push({ week: newWeek, year: newYear, text: `${m.title} hits streaming after a ${window}-week theatrical window.` });
-          }
-        }
-      }
+      // Hybrid release: NO auto-add to streaming. Player decides manually when to add the title to a service catalog.
     }
   });
 
@@ -908,6 +1014,43 @@ export function simulateWeek(state: GameState): GameState {
   player.rating = stars;
 
   // ---------- Streaming services weekly tick ----------
+  // First: expire any licensed-in titles whose duration has passed
+  streamingServices.forEach(svc => {
+    if (!svc.licensedMovies?.length) return;
+    const stillActive: typeof svc.licensedMovies = [];
+    const expired: string[] = [];
+    svc.licensedMovies.forEach(l => {
+      if (l.expiresYear < newYear || (l.expiresYear === newYear && l.expiresWeek <= newWeek)) {
+        expired.push(l.movieId);
+      } else {
+        stillActive.push(l);
+      }
+    });
+    if (expired.length) {
+      svc.licensedMovies = stillActive;
+      // Remove expired licensed movies from catalog (only if they were not also owned)
+      svc.catalogMovieIds = svc.catalogMovieIds.filter(mid => {
+        if (!expired.includes(mid)) return true;
+        const m = movies.find(mm => mm.id === mid);
+        // keep only if owned by this service's studio
+        return m?.studioId === svc.studioId;
+      });
+      if (svc.movieTierAccess) {
+        const newAccess: Record<string, string[]> = {};
+        Object.keys(svc.movieTierAccess).forEach(mid => {
+          if (!expired.includes(mid)) newAccess[mid] = svc.movieTierAccess![mid];
+        });
+        svc.movieTierAccess = newAccess;
+      }
+      if (svc.studioId === player.id) {
+        expired.forEach(mid => {
+          const m = movies.find(mm => mm.id === mid);
+          if (m) news.push({ week: newWeek, year: newYear, text: `License expired: ${m.title} removed from ${svc.name}.` });
+        });
+      }
+    }
+  });
+
   streamingServices.forEach(svc => {
     const owner = svc.studioId === player.id ? player : (state.rivals.find(r => r.id === svc.studioId) || null);
     const ownerRep = owner ? Math.min(100, Math.round((owner.rating || 1) * 12 + Math.min(60, owner.awards || 0) * 0.7)) : 50;

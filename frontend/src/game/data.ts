@@ -391,6 +391,7 @@ export function effectiveMonthlyPrice(t: SubscriptionTier): number {
 
 // Compute weekly subscriber growth for a service.
 // Returns the new total subscriber count + per-tier breakdown.
+// Per-tier catalog access: respects service.isExclusive, service.exclusiveMovieIds, and movieTierAccess.
 export function recomputeStreamingSubs(args: {
   service: StreamingService;
   catalogQuality: number;   // 0..100 — average critic score of catalog
@@ -402,18 +403,47 @@ export function recomputeStreamingSubs(args: {
   const { service, catalogQuality, catalogSize, studioReputation, weeksRunning } = args;
   if (!service.tiers.length) return { totalSubs: 0, tierSubs: {}, monthlyRevenue: 0 };
 
+  // Compute per-tier accessible catalog count (for content gating)
+  const topTierIdx = service.tiers.length - 1;
+  const tierAccessibleCount: number[] = service.tiers.map((tier, ix) => {
+    let count = 0;
+    service.catalogMovieIds.forEach(mid => {
+      // If a per-movie tierAccess map says specific tiers, respect it
+      const explicit = service.movieTierAccess?.[mid];
+      if (explicit && explicit.length) {
+        if (explicit.includes(tier.id)) count++;
+        return;
+      }
+      // Service-level exclusivity: only top tier sees catalog
+      if (service.isExclusive && ix !== topTierIdx) return;
+      // Movie-level exclusivity (gates non-top tiers)
+      if (service.exclusiveMovieIds?.includes(mid) && ix !== topTierIdx) return;
+      // Tier-level isExclusive: tier only carries movies where this tier is in their access list
+      if (tier.isExclusive) {
+        // Tier is "exclusive content gated" — sees only movies explicitly assigned to it
+        return;
+      }
+      count++;
+    });
+    return count;
+  });
+
   // Demand multiplier from catalog & reputation
   const sizeFactor = Math.min(1, catalogSize / 25);            // saturates around 25 titles
   const qualityFactor = Math.max(0, (catalogQuality - 40) / 60); // 0 below 40, 1 at 100
   const repFactor = Math.max(0, studioReputation / 100);
   const desirability = (0.45 * sizeFactor + 0.35 * qualityFactor + 0.2 * repFactor); // 0..1
 
-  // Each tier's draw is inversely related to its effective monthly price.
-  const baseDrawPerTier = service.tiers.map(t => {
+  // Each tier's draw is inversely related to its effective monthly price AND scaled by its accessible catalog size.
+  const baseDrawPerTier = service.tiers.map((t, ix) => {
     const effPrice = effectiveMonthlyPrice(t);
     const valueScore = Math.max(0.2, (1 / Math.max(2, effPrice)) * 30);  // cheap = high draw
     const benefitScore = Math.min(2, 0.5 + t.screens * 0.15 + t.users * 0.1);
-    return valueScore * benefitScore * (t.isExclusive ? 0.85 : 1.0);
+    // Tier accessible content fraction: 0..1 (full catalog = 1)
+    const accessFraction = catalogSize > 0 ? Math.min(1, tierAccessibleCount[ix] / Math.max(1, catalogSize)) : 0.5;
+    // Fully-empty tier draws very few subs; full-catalog tier draws full
+    const accessMult = 0.2 + 0.8 * accessFraction;
+    return valueScore * benefitScore * accessMult;
   });
   const totalDraw = baseDrawPerTier.reduce((a, b) => a + b, 0) || 1;
 

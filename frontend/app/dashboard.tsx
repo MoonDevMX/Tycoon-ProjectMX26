@@ -92,10 +92,18 @@ export default function Dashboard() {
           <GreyButton
             label="Create New Movie"
             sublabel={`${inProduction.length} in production`}
-            onPress={() => router.push('/create-movie')}
+            onPress={() => router.push({ pathname: '/create-movie', params: { reset: '1' } })}
             icon="movie-open-plus"
             iconColor={T.green}
             testID="create-movie-btn"
+          />
+          <GreyButton
+            label="Current Movies"
+            sublabel="Now playing · Coming soon · On hold"
+            onPress={() => router.push('/current-movies')}
+            icon="filmstrip-box-multiple"
+            iconColor={T.cyan}
+            testID="current-movies-btn"
           />
           <GreyButton
             label="Talent Database"

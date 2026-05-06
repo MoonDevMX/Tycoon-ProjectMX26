@@ -27,7 +27,16 @@ export interface SubscriptionTier {
   price: number;       // $/period
   screens: number;     // simultaneous screens
   users: number;       // profiles allowed
-  isExclusive: boolean;// gates premium-tier-only catalog (deferred for MVP, flag carried)
+  isExclusive: boolean;// when true, ONLY movies in `tierMovieIds[tier.id]` (or `exclusiveMovieIds`) are accessible to this tier; otherwise tier sees full catalog
+}
+
+export interface LicensedMovie {
+  movieId: string;
+  expiresWeek: number;
+  expiresYear: number;
+  tierIds: string[];   // tiers where this licensed title is available; if empty = all tiers
+  feePaid: number;     // upfront license fee paid (in $M)
+  yearsLicensed: number; // 1, 3, 5, 10
 }
 
 export interface StreamingService {
@@ -44,7 +53,11 @@ export interface StreamingService {
   launchedWeek: number;
   history: { week: number; year: number; subscribers: number; revenue: number }[];
   isExclusive?: boolean;        // service-level: when true, ALL catalog gated to top tier
-  exclusiveMovieIds?: string[]; // movies in catalog that are gated even on non-exclusive service (per-tier gating)
+  exclusiveMovieIds?: string[]; // movies in catalog that are gated to top tier(s) only
+  // Per-movie tier access map: movieId → tierIds[] that can stream it. Default (missing) = all tiers.
+  movieTierAccess?: Record<string, string[]>;
+  // Licensed-in titles (from other studios) with expiration dates
+  licensedMovies?: LicensedMovie[];
 }
 
 export interface TalentContract {
@@ -155,6 +168,11 @@ export interface Movie {
   releaseStrategy?: ReleaseStrategy; // theatrical (default) | streaming (exclusive) | hybrid (theatre→streaming)
   streamingWindowWeeks?: number;     // for hybrid: weeks after theatrical release before adding to streaming
   inStreamingServiceIds?: string[];  // services currently carrying this title
+  // For streaming-only releases: pre-selected service+tiers chosen at creation. Auto-applied at release.
+  streamingTargetServiceId?: string;
+  streamingTargetTierIds?: string[];
+  // Whether the release date was set by the player (true) or in "hold" status (false → status='production' but weeksToRelease=Infinity).
+  onHold?: boolean;
   // Target release date (the player picks this in create-movie). Auto-fallback to weeksToRelease if absent.
   targetReleaseWeek?: number;
   targetReleaseYear?: number;

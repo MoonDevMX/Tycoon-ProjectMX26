@@ -7,6 +7,7 @@ import { useGame } from '../../src/game/state';
 import { T } from '../../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../../src/ui/components';
 import { TIER_PERIOD_LABEL, effectiveMonthlyPrice } from '../../src/game/data';
+import { computeLicenseFee } from '../../src/game/sim';
 import { SubscriptionTier, TierPeriod } from '../../src/game/types';
 
 const PERIOD_OPTS: { key: TierPeriod; label: string }[] = [
@@ -29,13 +30,17 @@ function fmtSubs(n: number): string {
 export default function StreamingDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming } = useGame();
+  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming, licenseMovieToStreaming } = useGame();
   const [editingService, setEditingService] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftIsExclusive, setDraftIsExclusive] = useState(false);
   const [draftTiers, setDraftTiers] = useState<SubscriptionTier[]>([]);
   const [draftExclusiveMovies, setDraftExclusiveMovies] = useState<string[]>([]);
   const [showAddCatalog, setShowAddCatalog] = useState(false);
+  const [showLicensePicker, setShowLicensePicker] = useState(false);
+  const [licenseMovieId, setLicenseMovieId] = useState<string | null>(null);
+  const [licenseYears, setLicenseYears] = useState<1 | 3 | 5 | 10>(3);
+  const [licenseTierIds, setLicenseTierIds] = useState<string[]>([]);
 
   const svc = useMemo(() => state ? (state.streamingServices || []).find(s => s.id === id) : null, [state, id]);
   const studio = useMemo(() => state && svc ? [state.player, ...state.rivals].find(st => st.id === svc.studioId) : null, [state, svc]);
@@ -53,6 +58,16 @@ export default function StreamingDetail() {
       m.status === 'released' &&
       !svc.catalogMovieIds.includes(m.id),
     );
+  }, [state, svc, isMine]);
+
+  // External titles available to license — released movies from OTHER studios not already licensed/in catalog
+  const externalLicensableMovies = useMemo(() => {
+    if (!state || !svc || !isMine) return [];
+    return state.movies.filter(m =>
+      m.studioId !== state.player.id &&
+      m.status === 'released' &&
+      !svc.catalogMovieIds.includes(m.id),
+    ).sort((a, b) => b.boxOffice - a.boxOffice);
   }, [state, svc, isMine]);
 
   if (!state || !svc || !studio) {
@@ -286,6 +301,62 @@ export default function StreamingDetail() {
           </View>
         ))}
 
+        {/* License External Titles section */}
+        {isMine && (
+          <>
+            <SectionHeader title={`License External Titles · ${(svc.licensedMovies || []).length} active`} />
+            {(svc.licensedMovies || []).length > 0 && (
+              <View style={s.licensedSummary}>
+                {(svc.licensedMovies || []).map(l => {
+                  const m = state.movies.find(mm => mm.id === l.movieId);
+                  if (!m) return null;
+                  const wksLeft = (l.expiresYear - state.year) * 48 + (l.expiresWeek - state.week);
+                  return (
+                    <View key={l.movieId} style={s.licensedRow}>
+                      <Text style={s.licensedTitle} numberOfLines={1}>{m.title}</Text>
+                      <Text style={s.licensedExp}>{wksLeft}w left · {l.tierIds.length || 'all'} tiers</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+            <TouchableOpacity style={s.editBtn} onPress={() => setShowLicensePicker(v => !v)} testID="toggle-license-picker">
+              <MaterialCommunityIcons name={showLicensePicker ? 'close' : 'cash-multiple'} size={16} color={T.yellow} />
+              <Text style={[s.editBtnTxt, { color: T.yellow }]}>
+                {showLicensePicker ? 'Done' : `Browse ${externalLicensableMovies.length} licensable titles →`}
+              </Text>
+            </TouchableOpacity>
+            {showLicensePicker && externalLicensableMovies.slice(0, 30).map(m => {
+              const owner = state.rivals.find(r => r.id === m.studioId);
+              const fee1 = computeLicenseFee(m, 1, state.week, state.year);
+              const fee3 = computeLicenseFee(m, 3, state.week, state.year);
+              return (
+                <View key={m.id} style={s.movieRow}>
+                  <View style={[s.movieIcon, { backgroundColor: m.iconBg }]}>
+                    <MaterialCommunityIcons name={m.iconKey as any} size={18} color="#fff" />
+                  </View>
+                  <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                    <Text style={s.movieTitle} numberOfLines={1}>{m.title}</Text>
+                    <Text style={s.movieSub}>{owner?.name} · {m.brand} · Critic {m.criticScore} · ${(m.boxOffice * 1000).toFixed(0)}M BO</Text>
+                    <Text style={[s.movieSub, { color: T.yellow }]}>1y: ${fee1.toFixed(1)}M · 3y: ${fee3.toFixed(1)}M</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[s.addBtn, { backgroundColor: T.yellow }]}
+                    onPress={() => {
+                      setLicenseMovieId(m.id);
+                      setLicenseYears(3);
+                      setLicenseTierIds(svc.tiers.map(t => t.id));
+                    }}
+                    testID={`license-${m.id}`}>
+                    <MaterialCommunityIcons name="cash" size={16} color={T.cardDark} />
+                    <Text style={s.addBtnTxt}>License</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </>
+        )}
+
         {catalogMovies.length === 0 ? (
           <Text style={s.empty}>No titles in catalog yet.</Text>
         ) : catalogMovies.map(m => {
@@ -317,6 +388,64 @@ export default function StreamingDetail() {
           );
         })}
       </ScrollView>
+
+      {/* License confirmation modal */}
+      {licenseMovieId && (() => {
+        const m = state.movies.find(mm => mm.id === licenseMovieId);
+        if (!m) return null;
+        const fee = computeLicenseFee(m, licenseYears, state.week, state.year);
+        return (
+          <View style={s.modalBg}>
+            <View style={s.modalCard}>
+              <Text style={s.modalTitle}>License "{m.title}"</Text>
+              <Text style={s.modalSub}>From {state.rivals.find(r => r.id === m.studioId)?.name}</Text>
+              <Text style={s.modalLabel}>Duration</Text>
+              <View style={s.tierToggleRow}>
+                {[1, 3, 5, 10].map(y => (
+                  <TouchableOpacity key={y}
+                    style={[s.tierToggle, licenseYears === y && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                    onPress={() => setLicenseYears(y as any)}>
+                    <Text style={[s.tierToggleT, licenseYears === y && { color: T.cardDark }]}>{y}y</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={s.modalLabel}>Tiers (empty = all)</Text>
+              <View style={s.tierToggleRow}>
+                {svc.tiers.map(t => {
+                  const active = licenseTierIds.includes(t.id);
+                  return (
+                    <TouchableOpacity key={t.id}
+                      style={[s.tierToggle, active && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                      onPress={() => setLicenseTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}>
+                      <Text style={[s.tierToggleT, active && { color: T.cardDark }]}>{t.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={[s.modalLabel, { color: T.green, fontSize: 18, marginTop: 12 }]}>
+                Fee: ${fee.toFixed(2)}M
+              </Text>
+              <Text style={s.modalSub}>Cash: ${(state.player.cash * 1000).toFixed(0)}M</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+                <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.card, flex: 1 }]} onPress={() => setLicenseMovieId(null)}>
+                  <Text style={[s.actionTxt, { color: T.text }]}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.green, flex: 1 }]}
+                  onPress={() => {
+                    const r = licenseMovieToStreaming(svc.id, { movieId: licenseMovieId!, yearsLicensed: licenseYears, tierIds: licenseTierIds });
+                    if (r.error) notify('Cannot license', r.error);
+                    else {
+                      notify('Licensed!', `${m.title} added for ${licenseYears} years.`);
+                      setLicenseMovieId(null);
+                    }
+                  }}>
+                  <Text style={[s.actionTxt, { color: T.cardDark }]}>Sign Deal</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        );
+      })()}
     </SafeAreaView>
   );
 }
@@ -380,4 +509,16 @@ const s = StyleSheet.create({
   editSection: { paddingHorizontal: 12, paddingVertical: 6, gap: 6 },
   exclChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 6, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1.5, borderColor: T.border },
   exclTxt: { color: T.text, fontSize: 11, fontWeight: '700' },
+  licensedSummary: { paddingHorizontal: 8, gap: 4 },
+  licensedRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4, paddingHorizontal: 8, backgroundColor: T.card, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: T.yellow },
+  licensedTitle: { color: T.text, fontWeight: '800', fontSize: 12, flex: 1 },
+  licensedExp: { color: T.yellow, fontSize: 11, fontWeight: '700' },
+  modalBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 14, width: '100%', maxWidth: 380, borderWidth: 2, borderColor: T.border },
+  modalTitle: { color: T.text, fontWeight: '900', fontSize: 18, marginBottom: 4 },
+  modalSub: { color: T.textDim, fontSize: 12 },
+  modalLabel: { color: T.textDim, fontSize: 11, fontWeight: '800', marginTop: 10, marginBottom: 4 },
+  tierToggleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tierToggle: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: T.card, borderWidth: 2, borderColor: T.border },
+  tierToggleT: { color: T.text, fontWeight: '800', fontSize: 12 },
 });
