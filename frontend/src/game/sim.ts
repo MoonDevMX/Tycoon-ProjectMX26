@@ -23,10 +23,8 @@ export function talentAvailability(t: Talent, currentWeek: number, currentYear: 
 const ROLE_COUNTS_PER_COLOR: Record<Role, number> = {
   writer: 16,
   director: 16,
-  lead_actor: 17,
-  lead_actress: 17,
-  support_actor: 17,
-  support_actress: 17,
+  actor: 34,
+  actress: 34,
 };
 
 function generateBalancedTalentPool(): Talent[] {
@@ -594,12 +592,14 @@ function aiProduceMovies(state: GameState, currentWeek: number, currentYear: num
     const director = availablePool.filter(t => t.role === 'director')[Math.floor(Math.random() * availablePool.filter(t => t.role === 'director').length)];
     if (!writer || !director) return;
     const castRoles: Movie['cast'][number]['role'][] = ['lead_actor', 'lead_actress', 'support_actor', 'support_actress'];
-    const cast = castRoles.map(role => {
-      const opts = availablePool.filter(t => t.role === role);
+    const cast = castRoles.map(slotRole => {
+      // Movie cast slots use lead_/support_ designations; talents now have just 'actor'/'actress'
+      const targetTalentRole: Talent['role'] = (slotRole === 'lead_actor' || slotRole === 'support_actor') ? 'actor' : 'actress';
+      const opts = availablePool.filter(t => t.role === targetTalentRole);
       if (!opts.length) return null;
       const t = opts[Math.floor(Math.random() * opts.length)];
       const terms = dealTerms(t.salary, pick(['middle', 'studio_favored', 'middle']));
-      return { talentId: t.id, role, dealType: 'middle' as DealType, contractKind: 'single' as const, salary: terms.salary, boPercent: terms.boPercent };
+      return { talentId: t.id, role: slotRole, dealType: 'middle' as DealType, contractKind: 'single' as const, salary: terms.salary, boPercent: terms.boPercent };
     }).filter(Boolean) as Movie['cast'];
     if (cast.length < 2) return;
 
@@ -866,7 +866,7 @@ export function simulateWeek(state: GameState): GameState {
   // Annual talent pool refresh (week 1 of new year): top up each color back to ~100 active talents,
   // and add a guaranteed mix of young/mid/veteran new faces across all roles.
   if (newWeek === 1 && state.year !== newYear) {
-    const roles: Talent['role'][] = ['writer', 'director', 'lead_actor', 'lead_actress', 'support_actor', 'support_actress'];
+    const roles: Talent['role'][] = ['writer', 'director', 'actor', 'actress'];
     // Top up per color
     let added = 0;
     COLORS.forEach(color => {

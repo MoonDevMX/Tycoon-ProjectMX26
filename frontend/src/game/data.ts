@@ -130,8 +130,8 @@ export function genTalent(role: Role, opts: { skillMin?: number; skillMax?: numb
   // Gender: actor=male, actress=female; writer/director = override or 50/50
   let gender: Gender;
   if (opts.gender) gender = opts.gender;
-  else if (role === 'lead_actor' || role === 'support_actor') gender = 'male';
-  else if (role === 'lead_actress' || role === 'support_actress') gender = 'female';
+  else if (role === 'actor') gender = 'male';
+  else if (role === 'actress') gender = 'female';
   else gender = Math.random() < 0.5 ? 'male' : 'female';
   // Facial hair only for males with a chance
   const facialHair: FacialHair = (gender === 'male' && Math.random() < 0.4)

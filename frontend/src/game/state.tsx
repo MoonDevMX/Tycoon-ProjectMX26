@@ -41,17 +41,21 @@ function ensureGranularSkills(t: any): any {
 // Migrate older saves: rename gold→yellow, add gender/relationships/streamingServices if missing.
 function migrate(raw: any): GameState {
   const s = raw as GameState;
-  // Talents: gold→yellow + gender backfill + granular skills backfill
+  // Talents: gold→yellow + gender backfill + granular skills backfill + role collapse (legacy lead_/support_ → actor/actress)
   if (Array.isArray(s.talents)) {
     s.talents = s.talents.map((t: any) => {
       const ct = t.colorTrait === 'gold' ? 'yellow' : t.colorTrait;
+      // Collapse legacy roles
+      let role = t.role;
+      if (role === 'lead_actor' || role === 'support_actor') role = 'actor';
+      else if (role === 'lead_actress' || role === 'support_actress') role = 'actress';
       let gender: Gender = t.gender;
       if (!gender) {
-        if (t.role === 'lead_actor' || t.role === 'support_actor') gender = 'male';
-        else if (t.role === 'lead_actress' || t.role === 'support_actress') gender = 'female';
+        if (role === 'actor') gender = 'male';
+        else if (role === 'actress') gender = 'female';
         else gender = Math.random() < 0.5 ? 'male' : 'female';
       }
-      return ensureGranularSkills({ ...t, colorTrait: ct, gender });
+      return ensureGranularSkills({ ...t, role, colorTrait: ct, gender });
     }) as Talent[];
   }
   if (Array.isArray((s as any).audience)) {

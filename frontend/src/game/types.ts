@@ -1,4 +1,4 @@
-export type Role = 'writer' | 'director' | 'lead_actor' | 'lead_actress' | 'support_actor' | 'support_actress';
+export type Role = 'writer' | 'director' | 'actor' | 'actress';
 
 export type MovieType = 'Action' | 'Drama' | 'Comedy' | 'Horror' | 'Sci-Fi' | 'Romance' | 'Thriller' | 'Animation' | 'Fantasy' | 'Mystery';
 export type Genre = MovieType;
