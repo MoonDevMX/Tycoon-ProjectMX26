@@ -164,6 +164,7 @@ export interface Movie {
   reviews?: { source: string; type: 'audience' | 'critic'; score: number; quote: string }[];
   fatiguePenalty: number;   // -% applied at release (0 if none)
   chemistryBonus: number;   // +% applied at release (cast color chemistry)
+  colorBonus?: number;      // legacy alias of chemistryBonus (kept for back-compat)
   holidayBonus: number;     // +% applied at release (0 if none)
   releaseStrategy?: ReleaseStrategy; // theatrical (default) | streaming (exclusive) | hybrid (theatre→streaming)
   streamingWindowWeeks?: number;     // for hybrid: weeks after theatrical release before adding to streaming
@@ -173,6 +174,8 @@ export interface Movie {
   streamingTargetTierIds?: string[];
   // Whether the release date was set by the player (true) or in "hold" status (false → status='production' but weeksToRelease=Infinity).
   onHold?: boolean;
+  // Bidding war flag — once a hit rival movie crosses the BO threshold, news event is fired only once.
+  biddingWarFired?: boolean;
   // Target release date (the player picks this in create-movie). Auto-fallback to weeksToRelease if absent.
   targetReleaseWeek?: number;
   targetReleaseYear?: number;

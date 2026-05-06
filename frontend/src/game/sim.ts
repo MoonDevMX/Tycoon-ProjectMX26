@@ -348,6 +348,42 @@ export function deletePlayerStreamingService(state: GameState, serviceId: string
   return { state: { ...state, streamingServices: services, movies, newsLog } };
 }
 
+// Renew an existing license — must be done before expiry. Renewal fee discounted 25% if renewed before half-life.
+export function renewLicense(state: GameState, serviceId: string, movieId: string, additionalYears: 1 | 3 | 5 | 10): { state: GameState; error?: string; fee?: number } {
+  const svcIdx = (state.streamingServices || []).findIndex(s => s.id === serviceId && s.studioId === state.player.id);
+  if (svcIdx < 0) return { state, error: 'Service not found.' };
+  const svc = state.streamingServices[svcIdx];
+  const license = (svc.licensedMovies || []).find(l => l.movieId === movieId);
+  if (!license) return { state, error: 'No active license to renew.' };
+  const movie = state.movies.find(m => m.id === movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+
+  // Discount if renewed early (more than 50% of original term remaining)
+  const wksLeft = (license.expiresYear - state.year) * WEEKS_PER_YEAR + (license.expiresWeek - state.week);
+  const totalWks = license.yearsLicensed * WEEKS_PER_YEAR;
+  const isEarly = wksLeft > totalWks / 2;
+  const baseFee = computeLicenseFee(movie, additionalYears, state.week, state.year);
+  const fee = +(baseFee * (isEarly ? 0.75 : 1.0)).toFixed(2);
+  const feeB = fee / 1000;
+  if (state.player.cash < feeB) return { state, error: `Need $${fee.toFixed(1)}M renewal fee.`, fee };
+
+  // Extend expiration from CURRENT expiry forward (not from now)
+  let expW = license.expiresWeek + additionalYears * WEEKS_PER_YEAR;
+  let expY = license.expiresYear;
+  while (expW > WEEKS_PER_YEAR) { expW -= WEEKS_PER_YEAR; expY += 1; }
+
+  const services = state.streamingServices.slice();
+  services[svcIdx] = {
+    ...svc,
+    licensedMovies: (svc.licensedMovies || []).map(l => l.movieId === movieId
+      ? { ...l, expiresWeek: expW, expiresYear: expY, yearsLicensed: l.yearsLicensed + additionalYears, feePaid: l.feePaid + fee }
+      : l),
+  };
+  const updatedPlayer = { ...state.player, cash: +(state.player.cash - feeB).toFixed(3) };
+  const newsLog = [{ week: state.week, year: state.year, text: `${state.player.name} renews ${movie.title} on ${svc.name} for ${additionalYears}y${isEarly ? ' (early-renewal -25%)' : ''} ($${fee.toFixed(1)}M).` }, ...state.newsLog].slice(0, 100);
+  return { state: { ...state, player: updatedPlayer, streamingServices: services, newsLog }, fee };
+}
+
 // License fee calculation for licensing other studios' movies into your streaming service
 // Based on movie box office, critic score, age, and license duration.
 export function computeLicenseFee(movie: Movie, yearsLicensed: number, currentWeek: number, currentYear: number): number {
@@ -928,7 +964,7 @@ export function simulateWeek(state: GameState): GameState {
         const tags = [];
         if (m.fatiguePenalty > 0) tags.push(`-${m.fatiguePenalty.toFixed(0)}% fatigue`);
         if (m.holidayBonus > 0) tags.push(`+${m.holidayBonus.toFixed(0)}% ${holiday?.name}`);
-        if (m.colorBonus > 5 || m.chemistryBonus > 5) tags.push(`+${(m.chemistryBonus || (m as any).colorBonus || 0).toFixed(0)}% chemistry`);
+        if ((m.colorBonus || 0) > 5 || m.chemistryBonus > 5) tags.push(`+${(m.chemistryBonus || (m as any).colorBonus || 0).toFixed(0)}% chemistry`);
         news.push({ week: newWeek, year: newYear, text: `${studioName}: ${m.title} opens ${m.criticScore}/100, ${(openingB * 1000).toFixed(0)}M${tags.length ? ' (' + tags.join(', ') + ')' : ''}.` });
       }
     } else if (m.status === 'released') {
@@ -944,6 +980,16 @@ export function simulateWeek(state: GameState): GameState {
         }
       }
       // Hybrid release: NO auto-add to streaming. Player decides manually when to add the title to a service catalog.
+    }
+    // Bidding war: when a rival's released hit (≥$200M BO total) hasn't fired its bidding-war news yet, fire it now to alert the player.
+    // This is a flavor/engagement event — the standard licensing flow remains unchanged.
+    if (m.status === 'released' && !m.biddingWarFired && m.studioId !== player.id && m.boxOffice * 1000 >= 200) {
+      const ownerName = state.rivals.find(r => r.id === m.studioId)?.name || 'A studio';
+      news.push({
+        week: newWeek, year: newYear,
+        text: `🔥 BIDDING WAR — ${m.title} (${ownerName}, $${(m.boxOffice * 1000).toFixed(0)}M BO) is now available to license. Streaming wars heating up!`,
+      });
+      m.biddingWarFired = true;
     }
   });
 

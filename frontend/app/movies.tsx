@@ -14,7 +14,7 @@ const STATUS_OPTS: { key: 'all' | 'production' | 'released'; label: string }[] =
   { key: 'released', label: 'Released' },
   { key: 'production', label: 'In Production' },
 ];
-const BRAND_OPTS: { key: 'all' | MovieType; label: string }[] = [
+const BRAND_OPTS: { key: 'all' | 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover'; label: string }[] = [
   { key: 'all', label: 'Any Brand' },
   { key: 'Original', label: 'Original' },
   { key: 'Sequel', label: 'Sequel' },
@@ -36,7 +36,7 @@ export default function Movies() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [status, setStatus] = useState<'all' | 'production' | 'released'>('all');
   const [genre, setGenre] = useState<'all' | Genre>('all');
-  const [brand, setBrand] = useState<'all' | MovieType>('all');
+  const [brand, setBrand] = useState<'all' | 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover'>('all');
   const [studioId, setStudioId] = useState<'all' | string>('all');
   const [sortKey, setSortKey] = useState<'bo' | 'year' | 'critic' | 'title'>('year');
 

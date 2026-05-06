@@ -30,7 +30,7 @@ function fmtSubs(n: number): string {
 export default function StreamingDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming, licenseMovieToStreaming } = useGame();
+  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming, licenseMovieToStreaming, renewLicense } = useGame();
   const [editingService, setEditingService] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftIsExclusive, setDraftIsExclusive] = useState(false);
@@ -311,10 +311,25 @@ export default function StreamingDetail() {
                   const m = state.movies.find(mm => mm.id === l.movieId);
                   if (!m) return null;
                   const wksLeft = (l.expiresYear - state.year) * 48 + (l.expiresWeek - state.week);
+                  const totalWks = l.yearsLicensed * 48;
+                  const isEarly = wksLeft > totalWks / 2;
                   return (
                     <View key={l.movieId} style={s.licensedRow}>
-                      <Text style={s.licensedTitle} numberOfLines={1}>{m.title}</Text>
-                      <Text style={s.licensedExp}>{wksLeft}w left · {l.tierIds.length || 'all'} tiers</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.licensedTitle} numberOfLines={1}>{m.title}</Text>
+                        <Text style={s.licensedExp}>{wksLeft}w left · {l.tierIds.length || 'all'} tiers · paid ${l.feePaid.toFixed(1)}M</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={[s.renewBtn, isEarly && { backgroundColor: T.green }]}
+                        onPress={() => {
+                          const r = renewLicense(svc.id, l.movieId, 3);
+                          if (r.error) notify('Cannot renew', r.error);
+                          else notify('Renewed', `${m.title} extended +3y${isEarly ? ' (-25% early)' : ''}.`);
+                        }}
+                        testID={`renew-${l.movieId}`}>
+                        <MaterialCommunityIcons name="autorenew" size={14} color={T.cardDark} />
+                        <Text style={s.renewBtnTxt}>+3y{isEarly ? ' -25%' : ''}</Text>
+                      </TouchableOpacity>
                     </View>
                   );
                 })}
@@ -510,9 +525,11 @@ const s = StyleSheet.create({
   exclChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 6, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1.5, borderColor: T.border },
   exclTxt: { color: T.text, fontSize: 11, fontWeight: '700' },
   licensedSummary: { paddingHorizontal: 8, gap: 4 },
-  licensedRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4, paddingHorizontal: 8, backgroundColor: T.card, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: T.yellow },
-  licensedTitle: { color: T.text, fontWeight: '800', fontSize: 12, flex: 1 },
-  licensedExp: { color: T.yellow, fontSize: 11, fontWeight: '700' },
+  licensedRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, backgroundColor: T.card, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: T.yellow, gap: 6 },
+  licensedTitle: { color: T.text, fontWeight: '800', fontSize: 12 },
+  licensedExp: { color: T.yellow, fontSize: 10, fontWeight: '700', marginTop: 2 },
+  renewBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cyan, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, gap: 3 },
+  renewBtnTxt: { color: T.cardDark, fontWeight: '900', fontSize: 10 },
   modalBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 14, width: '100%', maxWidth: 380, borderWidth: 2, borderColor: T.border },
   modalTitle: { color: T.text, fontWeight: '900', fontSize: 18, marginBottom: 4 },

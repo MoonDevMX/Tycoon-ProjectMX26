@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { GameState, Talent, Gender, Movie } from './types';
-import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, setMovieReleaseDate as setRelDate, holdMovie as holdMov, computeLicenseFee, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs } from './sim';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, renewLicense as renewLic, setMovieReleaseDate as setRelDate, holdMovie as holdMov, computeLicenseFee, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs } from './sim';
 import { GENRES } from './data';
 
 const STORAGE_KEY = 'mooncinema_save_v5';
@@ -89,9 +89,10 @@ type Ctx = {
   deleteStreamingService: (id: string) => { error?: string };
   addMovieToStreaming: (serviceId: string, movieId: string) => { error?: string };
   removeMovieFromStreaming: (serviceId: string, movieId: string) => void;
-  hireTalent: (args: HireTalentArgs) => { error?: string };
+  hireTalent: (args: HireTalentArgs) => { error?: string; accepted?: boolean };
   fireTalent: (talentId: string) => { error?: string };
   licenseMovieToStreaming: (serviceId: string, args: LicenseMovieArgs) => { error?: string; fee?: number };
+  renewLicense: (serviceId: string, movieId: string, additionalYears: 1 | 3 | 5 | 10) => { error?: string; fee?: number };
   setMovieReleaseDate: (movieId: string, week: number, year: number) => { error?: string };
   holdMovie: (movieId: string) => { error?: string };
 };
@@ -230,7 +231,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setStateInner(r.state);
       persist(r.state);
     }
-    return { error: r.error };
+    return { error: r.error, accepted: r.accepted };
   }, [state, persist]);
 
   const fireTalent = useCallback((talentId: string) => {
@@ -246,6 +247,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const licenseMovieToStreaming = useCallback((serviceId: string, args: LicenseMovieArgs) => {
     if (!state) return { error: 'No game.' };
     const r = licenseStream(state, serviceId, args);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error, fee: r.fee };
+  }, [state, persist]);
+
+  const renewLicense = useCallback((serviceId: string, movieId: string, additionalYears: 1 | 3 | 5 | 10) => {
+    if (!state) return { error: 'No game.' };
+    const r = renewLic(state, serviceId, movieId, additionalYears);
     if (!r.error) {
       setStateInner(r.state);
       persist(r.state);
@@ -277,7 +288,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     <GameCtx.Provider value={{
       state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie,
       launchStreamingService, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming,
-      hireTalent, fireTalent, licenseMovieToStreaming, setMovieReleaseDate, holdMovie,
+      hireTalent, fireTalent, licenseMovieToStreaming, renewLicense, setMovieReleaseDate, holdMovie,
     }}>
       {children}
     </GameCtx.Provider>
