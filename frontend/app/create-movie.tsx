@@ -32,10 +32,14 @@ export default function CreateMovie() {
   const [customFranchiseName, setCustomFranchiseName] = useState('');
   const [cast, setCast] = useState<CastSlot[]>([
     { role: 'lead_actor', dealType: 'middle', contractKind: 'single' },
-    { role: 'lead_actress', dealType: 'middle', contractKind: 'single' },
+    { role: 'lead_actor', dealType: 'middle', contractKind: 'single' },
     { role: 'support_actor', dealType: 'middle', contractKind: 'single' },
-    { role: 'support_actress', dealType: 'middle', contractKind: 'single' },
+    { role: 'support_actor', dealType: 'middle', contractKind: 'single' },
+    { role: 'support_actor', dealType: 'middle', contractKind: 'single' },
+    { role: 'support_actor', dealType: 'middle', contractKind: 'single' },
   ]);
+  const [castRoleNames, setCastRoleNames] = useState<string[]>(['', '', '', '', '', '']);
+  const [castDescriptions, setCastDescriptions] = useState<string[]>(['', '', '', '', '', '']);
   const [picker, setPicker] = useState<PickerState | null>(null);
 
   if (!state) return null;
@@ -74,10 +78,12 @@ export default function CreateMovie() {
   }
   const fatigueRisk = brand !== 'Original' && franchise && fatigueWeeks > 0 && fatigueWeeks < 48;
 
-  const filteredTalents = (kind: 'writer' | 'director' | 'cast', role?: Role): Talent[] => {
+  // Filter cast picker — show ALL actor types when picking cast (gender-neutral free roster)
+  const filteredTalents = (kind: 'writer' | 'director' | 'cast', _role?: Role): Talent[] => {
     if (kind === 'writer') return state.talents.filter(t => t.role === 'writer' && !t.retired);
     if (kind === 'director') return state.talents.filter(t => t.role === 'director' && !t.retired);
-    return state.talents.filter(t => t.role === role && !t.retired);
+    // cast: any actor/actress role
+    return state.talents.filter(t => (t.role === 'lead_actor' || t.role === 'lead_actress' || t.role === 'support_actor' || t.role === 'support_actress') && !t.retired);
   };
 
   const submit = () => {
@@ -91,7 +97,10 @@ export default function CreateMovie() {
       franchiseId, parentMovieId: params.parentId,
       crossoverFranchiseIds: crossoverIds.length ? crossoverIds : undefined,
       writerId, directorId,
-      cast: castFilled.map(c => ({ talentId: c.talentId!, role: c.role, dealType: c.dealType, contractKind: c.contractKind })),
+      cast: castFilled.map((c, idx) => {
+        const slotIdx = cast.findIndex(cc => cc.talentId === c.talentId && cc.role === c.role);
+        return { talentId: c.talentId!, role: c.role, dealType: c.dealType, contractKind: c.contractKind, roleName: castRoleNames[slotIdx >= 0 ? slotIdx : idx], roleDescription: castDescriptions[slotIdx >= 0 ? slotIdx : idx] };
+      }),
       marketingBudget: marketing,
     });
     if (result.error) { Alert.alert('Cannot start', result.error); return; }
@@ -196,14 +205,45 @@ export default function CreateMovie() {
             const negotiation = t && baseTerms ? negotiationAcceptance(t.salary, baseTerms, c.dealType, t.fame) : null;
             return (
               <View key={i} style={s.castWrap}>
+                <View style={s.roleTypeRow}>
+                  <TouchableOpacity
+                    style={[s.miniBtn, c.role === 'lead_actor' && { backgroundColor: T.cyan }]}
+                    onPress={() => { const next = [...cast]; next[i] = { ...next[i], role: 'lead_actor' }; setCast(next); }}
+                    testID={`cast-${i}-lead`}
+                  ><Text style={[s.miniBtnT, c.role === 'lead_actor' && { color: T.cardDark }]}>Leading</Text></TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.miniBtn, c.role === 'support_actor' && { backgroundColor: T.cyan }]}
+                    onPress={() => { const next = [...cast]; next[i] = { ...next[i], role: 'support_actor' }; setCast(next); }}
+                    testID={`cast-${i}-support`}
+                  ><Text style={[s.miniBtnT, c.role === 'support_actor' && { color: T.cardDark }]}>Supporting</Text></TouchableOpacity>
+                  <Text style={[s.crewLbl, { color: T.cyan, paddingHorizontal: 8 }]}>CAST {i + 1}</Text>
+                </View>
                 <CrewSlot
-                  label={prettyRole(c.role).toUpperCase()}
+                  label={(c.role === 'lead_actor' ? 'LEADING' : 'SUPPORTING') + ` SLOT ${i + 1}`}
                   person={t} onPress={() => setPicker({ kind: 'cast', idx: i })}
                   testID={`pick-cast-${i}`}
                   rightExtra={t ? <Text style={[s.colorTag, { backgroundColor: COLOR_HEX[t.colorTrait] }]}>{t.colorTrait[0].toUpperCase()}</Text> : null}
                 />
                 {t ? (
                   <>
+                    <TextInput
+                      placeholder="Character / role name (optional)"
+                      placeholderTextColor={T.textMute}
+                      value={castRoleNames[i]}
+                      onChangeText={(v) => { const next = [...castRoleNames]; next[i] = v; setCastRoleNames(next); }}
+                      style={s.smallInput}
+                      maxLength={40}
+                      testID={`rolename-${i}`}
+                    />
+                    <TextInput
+                      placeholder="Character description (optional)"
+                      placeholderTextColor={T.textMute}
+                      value={castDescriptions[i]}
+                      onChangeText={(v) => { const next = [...castDescriptions]; next[i] = v; setCastDescriptions(next); }}
+                      style={[s.smallInput, { minHeight: 40 }]}
+                      multiline maxLength={120}
+                      testID={`roledesc-${i}`}
+                    />
                     <View style={s.dealRow}>
                       {(['actor_favored', 'middle', 'studio_favored'] as DealType[]).map(d => (
                         <TouchableOpacity
@@ -408,6 +448,8 @@ function prettyRole(r: string) {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: T.bg },
+  smallInput: { backgroundColor: T.card, color: T.text, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6, fontSize: 13, borderWidth: 1, borderColor: T.border, marginTop: 2 },
+  roleTypeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
   brandRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
   brandChip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 14, flex: 1, alignItems: 'center' },
   brandChipT: { color: T.text, fontWeight: '800', fontSize: 12 },

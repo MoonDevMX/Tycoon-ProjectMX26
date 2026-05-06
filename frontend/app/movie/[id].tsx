@@ -146,11 +146,28 @@ export default function MovieDetail() {
           </>
         ) : null}
 
+        {m.status === 'released' && m.reviews ? (
+          <>
+            <SectionHeader title="Reviews" />
+            <View style={s.reviewsPanel}>
+              {m.reviews.map((r, i) => (
+                <View key={i} style={s.reviewRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.revSrc}>{r.source} <Text style={[s.revType, { color: r.type === 'critic' ? T.magenta : T.cyan }]}>· {r.type}</Text></Text>
+                    <Text style={s.revQuote} numberOfLines={2}>"{r.quote}"</Text>
+                  </View>
+                  <Text style={s.revStars}>{'★'.repeat(Math.round(r.score))}{'☆'.repeat(5 - Math.round(r.score))}</Text>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
+
         {writer ? <><SectionHeader title="Writer" /><PersonRow t={writer} role="Writer" onPress={() => router.push(`/talent/${writer.id}`)} /></> : null}
         {director ? <><SectionHeader title="Director" /><PersonRow t={director} role="Director" onPress={() => router.push(`/talent/${director.id}`)} /></> : null}
         {castWithTalent.length > 0 ? <SectionHeader title="Cast" /> : null}
         {castWithTalent.map(c => (
-          <PersonRow key={c.t.id} t={c.t} role={`${prettyRole(c.role)} · ${c.dealType.replace('_', ' ')}`} onPress={() => router.push(`/talent/${c.t.id}`)} />
+          <PersonRow key={c.t.id} t={c.t} role={`${c.roleName ? '"' + c.roleName + '" · ' : ''}${prettyRole(c.role)} · ${c.dealType.replace('_', ' ')}`} onPress={() => router.push(`/talent/${c.t.id}`)} />
         ))}
       </ScrollView>
     </SafeAreaView>
@@ -212,6 +229,12 @@ const s = StyleSheet.create({
   bar: { width: '100%', borderTopLeftRadius: 3, borderTopRightRadius: 3, minHeight: 2 },
   barLbl: { color: T.textMute, fontSize: 9, marginTop: 2 },
   barVal: { color: T.text, fontSize: 9, fontWeight: '800' },
+  reviewsPanel: { backgroundColor: T.cardDark, marginHorizontal: 12, marginTop: 6, padding: 8, borderRadius: 10, borderWidth: 2, borderColor: T.border },
+  reviewRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: T.border, gap: 8 },
+  revSrc: { color: T.text, fontWeight: '800', fontSize: 12 },
+  revType: { fontSize: 11, fontWeight: '700' },
+  revQuote: { color: T.textDim, fontSize: 11, fontStyle: 'italic', marginTop: 2 },
+  revStars: { color: T.yellow, fontSize: 14, letterSpacing: 1 },
   personRow: { flexDirection: 'row', backgroundColor: T.cardDark, padding: 10, borderBottomWidth: 1, borderBottomColor: T.border, alignItems: 'center' },
   personName: { color: T.text, fontSize: 16, fontWeight: '800' },
   personRole: { color: T.textDim, fontSize: 12, fontStyle: 'italic' },

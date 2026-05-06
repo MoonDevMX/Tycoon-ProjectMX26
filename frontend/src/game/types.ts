@@ -6,7 +6,7 @@ export type PlotArc = 'Man in a Hole' | 'Rags to Riches' | 'Icarus' | 'Cinderell
 export type Rating = 'G' | 'PG' | 'PG-13' | 'R';
 export type Brand = 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover';
 export type MovieStatus = 'production' | 'released';
-export type ColorTrait = 'red' | 'blue' | 'gold' | 'purple' | 'green';
+export type ColorTrait = 'red' | 'blue' | 'gold' | 'purple' | 'green' | 'orange';
 export type DealType = 'actor_favored' | 'middle' | 'studio_favored';
 export type ContractKind = 'single' | 'pack3' | 'hold5y';
 export type HairStyle = 'short' | 'long' | 'curly' | 'wavy' | 'buzz' | 'bun' | 'bald';
@@ -60,7 +60,7 @@ export interface Movie {
   studioId: string;
   writerId: string;
   directorId: string;
-  cast: { talentId: string; role: Role; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number }[];
+  cast: { talentId: string; role: Role; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number; roleName?: string; roleDescription?: string }[];
   budget: number;
   marketingBudget: number;
   weeksToRelease: number;
@@ -74,6 +74,7 @@ export interface Movie {
   iconBg: string;
   awards: number;
   plot: string;
+  reviews?: { source: string; type: 'audience' | 'critic'; score: number; quote: string }[];
   fatiguePenalty: number;   // -% applied at release (0 if none)
   chemistryBonus: number;   // +% applied at release (cast color chemistry)
   holidayBonus: number;     // +% applied at release (0 if none)

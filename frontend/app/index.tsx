@@ -24,9 +24,9 @@ export default function Index() {
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <View style={s.heroBox}>
         <MaterialCommunityIcons name="movie-roll" size={120} color={T.cyan} />
-        <Text style={s.title} testID="app-title">TINSELTOWN</Text>
+        <Text style={s.title} testID="app-title">MOON CINEMA</Text>
         <Text style={s.subtitle}>TYCOON</Text>
-        <Text style={s.tagline}>Build a studio empire. Make franchises. Crossover the world.</Text>
+        <Text style={s.tagline}>Run a studio. Build franchises. Crossover the world.</Text>
       </View>
 
       <View style={s.menu}>

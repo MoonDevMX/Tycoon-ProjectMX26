@@ -1,5 +1,5 @@
 import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType } from './types';
-import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS } from './data';
+import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS } from './data';
 
 export function newGame(playerName: string, logoIdx: number): GameState {
   const player: Studio = {
@@ -308,6 +308,7 @@ export function simulateWeek(state: GameState): GameState {
         m.boxOffice = openingB;
         m.status = 'released';
         m.releaseWeek = newWeek; m.releaseYear = newYear;
+        m.reviews = generateReviews(m.criticScore);
 
         // Studio gets BO minus cast BO percentages
         const castCutFraction = m.cast.reduce((a, c) => a + (c.boPercent || 0), 0) / 100;
@@ -375,16 +376,36 @@ export function simulateWeek(state: GameState): GameState {
     }
   });
 
-  // Awards season every Year week 46 (in 48-week year, near end)
+  // Awards season (week 46): 4 award systems — Ricardo's (all), Big Picture (≥200M budget), Independent (<200M), Creative Guild (lowest capital, BO%-financed)
   if (newWeek === 46) {
     const yearMovies = movies.filter(mm => mm.releaseYear === newYear && mm.status === 'released');
-    const top = [...yearMovies].sort((a, b) => b.criticScore - a.criticScore).slice(0, 3);
-    top.forEach((mm, idx) => {
-      const a = idx === 0 ? 5 : idx === 1 ? 3 : 2;
-      mm.awards += a;
-      if (mm.studioId === player.id) player.awards += a;
-      news.push({ week: newWeek, year: newYear, text: `Award season: ${mm.title} wins ${a} awards.` });
+    const giveTop = (pool: Movie[], poolName: string, weight: number) => {
+      const top = [...pool].sort((a, b) => b.criticScore - a.criticScore).slice(0, 5);
+      top.forEach((mm, idx) => {
+        const a = idx === 0 ? Math.round(5 * weight) : idx === 1 ? Math.round(3 * weight) : idx === 2 ? 2 : 1;
+        mm.awards += a;
+        if (mm.studioId === player.id) player.awards += a;
+        if (idx === 0) news.push({ week: newWeek, year: newYear, text: `${poolName}: ${mm.title} wins Best Picture (+${a}).` });
+      });
+    };
+    giveTop(yearMovies, "Ricardo's Awards", 1);
+    giveTop(yearMovies.filter(mm => mm.budget >= 200), 'Big Picture Awards', 1.2);
+    giveTop(yearMovies.filter(mm => mm.budget < 200), 'Independent Awards', 0.9);
+    giveTop(
+      yearMovies.filter(mm => mm.cast.some(c => c.boPercent >= 6)),
+      'Creative Guild Awards',
+      0.8,
+    );
+  }
+
+  // Annual talent pool refresh (week 1 of new year): inject 1 fresh talent per role
+  if (newWeek === 1 && state.year !== newYear) {
+    const roles: Talent['role'][] = ['writer', 'director', 'lead_actor', 'lead_actress', 'support_actor', 'support_actress'];
+    roles.forEach(r => {
+      talents.push(genTalent(r, { ageMin: 22, ageMax: 30 }) as Talent);
+      talents.push(genTalent(r, { ageMin: 35, ageMax: 50 }) as Talent);
     });
+    news.push({ week: newWeek, year: newYear, text: `New season: ${roles.length * 2} new faces emerge across the industry.` });
   }
 
   // Aging & retirement (1 week of aging per simulated week)

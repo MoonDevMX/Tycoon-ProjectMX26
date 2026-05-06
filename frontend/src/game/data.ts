@@ -13,17 +13,32 @@ export function monthOf(week: number): { name: string; weekInMonth: number; idx:
   return { name: MONTH_NAMES[idx], weekInMonth: ((week - 1) % 4) + 1, idx };
 }
 
-// Holidays — weeks within 48 calendar; bonus multiplier applied to opening BO if release week matches and (genres list is empty OR genre matches)
-export interface Holiday { week: number; name: string; mult: number; genres?: Genre[]; sizeAdvice: 'Small' | 'Medium' | 'Large'; }
+// Holidays — 48-week calendar with seasonal genre bonuses (Winter / Spring / Summer / Fall)
+export interface Holiday { week: number; name: string; mult: number; genres?: Genre[]; sizeAdvice: 'Small' | 'Medium' | 'Large'; season?: string; }
 export const HOLIDAYS: Holiday[] = [
-  { week: 8,  name: 'Valentines',     mult: 1.20, genres: ['Romance', 'Comedy', 'Drama'], sizeAdvice: 'Small' },
-  { week: 13, name: 'Easter',         mult: 1.15, genres: ['Animation', 'Fantasy', 'Comedy'], sizeAdvice: 'Small' },
-  { week: 21, name: 'Memorial Day',   mult: 1.30, sizeAdvice: 'Large' },
-  { week: 26, name: 'Summer',         mult: 1.35, genres: ['Action', 'Sci-Fi', 'Fantasy'], sizeAdvice: 'Large' },
-  { week: 41, name: 'Halloween',      mult: 1.25, genres: ['Horror', 'Thriller', 'Mystery'], sizeAdvice: 'Medium' },
-  { week: 44, name: 'Thanksgiving',   mult: 1.18, sizeAdvice: 'Medium' },
-  { week: 48, name: 'Christmas',      mult: 1.40, sizeAdvice: 'Large' },
+  { week: 4,  name: "President's Day", mult: 1.18, genres: ['Comedy', 'Drama'], sizeAdvice: 'Small', season: 'Winter' },
+  { week: 8,  name: 'Valentines',      mult: 1.22, genres: ['Romance', 'Comedy', 'Drama'], sizeAdvice: 'Small', season: 'Winter' },
+  { week: 13, name: 'Easter',          mult: 1.16, genres: ['Animation', 'Fantasy', 'Comedy', 'Romance'], sizeAdvice: 'Small', season: 'Spring' },
+  { week: 21, name: 'Memorial Day',    mult: 1.30, genres: ['Romance', 'Drama'], sizeAdvice: 'Large', season: 'Spring' },
+  { week: 26, name: 'Independence Day', mult: 1.40, genres: ['Action', 'Sci-Fi', 'Fantasy', 'Thriller'], sizeAdvice: 'Large', season: 'Summer' },
+  { week: 32, name: 'Summer Peak',     mult: 1.28, genres: ['Action', 'Sci-Fi', 'Animation'], sizeAdvice: 'Large', season: 'Summer' },
+  { week: 41, name: 'Halloween',       mult: 1.30, genres: ['Horror', 'Thriller', 'Mystery'], sizeAdvice: 'Medium', season: 'Fall' },
+  { week: 44, name: 'Thanksgiving',    mult: 1.22, genres: ['Drama', 'Comedy', 'Animation'], sizeAdvice: 'Medium', season: 'Fall' },
+  { week: 48, name: 'Christmas',       mult: 1.45, sizeAdvice: 'Large', season: 'Winter' },
 ];
+export const SEASON_OF_WEEK = (week: number): string => {
+  if (week <= 8) return 'Winter';
+  if (week <= 20) return 'Spring';
+  if (week <= 36) return 'Summer';
+  if (week <= 44) return 'Fall';
+  return 'Winter';
+};
+export const SEASON_GENRE_BONUS: Record<string, Genre[]> = {
+  Winter: ['Comedy', 'Drama', 'Romance'],
+  Spring: ['Romance', 'Drama', 'Comedy'],
+  Summer: ['Action', 'Sci-Fi', 'Fantasy', 'Animation'],
+  Fall:   ['Drama', 'Horror', 'Thriller', 'Mystery'],
+};
 export function holidayFor(week: number): Holiday | undefined { return HOLIDAYS.find(h => h.week === week); }
 export function nextHolidays(week: number, year: number, count = 3): { h: Holiday; weeksAway: number }[] {
   const out: { h: Holiday; weeksAway: number }[] = [];
@@ -41,9 +56,9 @@ export function nextHolidays(week: number, year: number, count = 3): { h: Holida
 }
 
 // Audience colors — population segments aligned with color traits
-export const COLORS: ColorTrait[] = ['red', 'blue', 'gold', 'purple', 'green'];
+export const COLORS: ColorTrait[] = ['red', 'blue', 'gold', 'purple', 'green', 'orange'];
 export const COLOR_HEX: Record<ColorTrait, string> = {
-  red: '#E74C3C', blue: '#3498DB', gold: '#F1C40F', purple: '#9B59B6', green: '#2ECC71',
+  red: '#E74C3C', blue: '#3498DB', gold: '#F1C40F', purple: '#9B59B6', green: '#2ECC71', orange: '#E67E22',
 };
 // Genre → preferred color mapping (audience resonance)
 export const GENRE_COLOR_AFFINITY: Record<Genre, ColorTrait> = {
@@ -197,6 +212,29 @@ export const STUDIO_LOGOS = [
 ];
 
 export const RIVAL_NAMES = ['Apex Studios', 'Citadel Pictures', 'Halcyon Films', 'Vermillion Studios', 'Northstar Pictures', 'Obsidian Films', 'Solstice Studios', 'Meridian Pictures'];
+
+// Reviews — procedural 5-star + 6 sources (3 audience + 3 critic)
+const AUDIENCE_SOURCES = ['CineCrowd', 'PopcornVote', 'StreamWatch'];
+const CRITIC_SOURCES = ['The Reel', 'Lens & Frame', 'Backlot Daily'];
+const QUOTES_HIGH = ['A staggering, generation-defining piece.', 'Electrifying performances throughout.', 'Pure cinematic magic.', 'Will be talked about for years.', 'A triumph in every frame.'];
+const QUOTES_MID = ['Solid, if uneven in places.', 'Hits more often than it misses.', 'A workmanlike effort with bright spots.', 'Watchable, sometimes inspired.'];
+const QUOTES_LOW = ['Misses the mark badly.', 'A disappointing slog.', 'Forgettable from the opening reel.', 'A waste of a strong premise.'];
+export function generateReviews(criticScore: number): { source: string; type: 'audience' | 'critic'; score: number; quote: string }[] {
+  const out: { source: string; type: 'audience' | 'critic'; score: number; quote: string }[] = [];
+  for (const src of AUDIENCE_SOURCES) {
+    const variance = (Math.random() - 0.5) * 20;
+    const stars = Math.max(0.5, Math.min(5, +((criticScore + variance + 5) / 20).toFixed(1)));
+    const quote = stars >= 4 ? pick(QUOTES_HIGH) : stars >= 2.5 ? pick(QUOTES_MID) : pick(QUOTES_LOW);
+    out.push({ source: src, type: 'audience', score: stars, quote });
+  }
+  for (const src of CRITIC_SOURCES) {
+    const variance = (Math.random() - 0.5) * 18;
+    const stars = Math.max(0.5, Math.min(5, +((criticScore + variance) / 20).toFixed(1)));
+    const quote = stars >= 4 ? pick(QUOTES_HIGH) : stars >= 2.5 ? pick(QUOTES_MID) : pick(QUOTES_LOW);
+    out.push({ source: src, type: 'critic', score: stars, quote });
+  }
+  return out;
+}
 
 // Deal economics
 export function dealTerms(baseSalary: number, type: 'actor_favored' | 'middle' | 'studio_favored'): { salary: number; boPercent: number } {

@@ -110,6 +110,15 @@ export default function Dashboard() {
         <SectionHeader title="My Studio" />
         <View style={s.row2}>
           <GreyButton
+            label="My Studio"
+            sublabel="Stats & chronology"
+            onPress={() => router.push('/studio-stats')}
+            style={{ flex: 1 }}
+            icon="domain"
+            iconColor={T.green}
+            testID="studio-stats-btn"
+          />
+          <GreyButton
             label="Movies"
             sublabel={`${released.length} released`}
             onPress={() => router.push('/movies')}
@@ -118,6 +127,8 @@ export default function Dashboard() {
             iconColor={T.cyan}
             testID="movies-btn"
           />
+        </View>
+        <View style={s.row2}>
           <GreyButton
             label="Franchises"
             sublabel={`${state.franchises.filter(f => f.studioId === player.id).length} owned`}
@@ -127,12 +138,31 @@ export default function Dashboard() {
             iconColor={T.yellow}
             testID="franchises-btn"
           />
+          <GreyButton
+            label="Calendar"
+            sublabel="Holidays & seasons"
+            onPress={() => router.push('/calendar')}
+            style={{ flex: 1 }}
+            icon="calendar-month"
+            iconColor={T.cyan}
+            testID="calendar-btn"
+          />
         </View>
-        <View style={{ paddingHorizontal: 12, marginTop: 6 }}>
+        <View style={s.row2}>
+          <GreyButton
+            label="Awards"
+            sublabel="4 award systems"
+            onPress={() => router.push('/awards')}
+            style={{ flex: 1 }}
+            icon="trophy"
+            iconColor={T.yellow}
+            testID="awards-btn"
+          />
           <GreyButton
             label="Rival Studios"
-            sublabel="Negotiate licensed crossovers"
+            sublabel="Crossovers & licenses"
             onPress={() => router.push('/rivals')}
+            style={{ flex: 1 }}
             icon="domain"
             iconColor={T.orange}
             testID="rivals-btn"
