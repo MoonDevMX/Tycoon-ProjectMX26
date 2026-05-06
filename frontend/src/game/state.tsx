@@ -1,0 +1,254 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { GameState, Talent, Gender, Movie } from './types';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, LaunchStreamingArgs, HireTalentArgs } from './sim';
+import { GENRES } from './data';
+
+const STORAGE_KEY = 'mooncinema_save_v5';
+const LEGACY_KEYS = ['mooncinema_save_v4', 'mooncinema_save_v3'];
+
+// Backfill granular skills for talents that pre-date Sprint 2 (only have flat `skill`).
+function ensureGranularSkills(t: any): any {
+  if (t.skills && t.genreSkills) return t;
+  const skill = typeof t.skill === 'number' ? t.skill : 60;
+  const jitter = (b: number, sp = 12) => Math.max(30, Math.min(100, Math.round(b + (Math.random() - 0.5) * 2 * sp)));
+  const breakdown: any = { starPower: t.fame ?? 30 };
+  if (t.role === 'director') {
+    breakdown.directing = jitter(skill, 6);
+    breakdown.leadership = jitter(skill);
+    breakdown.pacing = jitter(skill);
+    breakdown.style = jitter(skill);
+  } else if (t.role === 'writer') {
+    breakdown.plot = jitter(skill, 6);
+    breakdown.dialogue = jitter(skill);
+    breakdown.structure = jitter(skill);
+    breakdown.originality = jitter(skill);
+  } else {
+    breakdown.acting = jitter(skill, 6);
+    breakdown.range = jitter(skill);
+    breakdown.presence = jitter(skill);
+    breakdown.accents = jitter(skill);
+  }
+  // Genre skills: 2 strong + 2 weak (random)
+  const list = GENRES.slice();
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  const strong = list.slice(0, 2); const weak = list.slice(2, 4);
+  const gs: any = {};
+  GENRES.forEach(g => { gs[g] = strong.includes(g) ? jitter(skill + 12, 5) : weak.includes(g) ? jitter(skill - 18, 5) : jitter(skill, 6); });
+  return { ...t, skills: t.skills || breakdown, genreSkills: t.genreSkills || gs };
+}
+
+// Migrate older saves: rename gold→yellow, add gender/relationships/streamingServices if missing.
+function migrate(raw: any): GameState {
+  const s = raw as GameState;
+  // Talents: gold→yellow + gender backfill + granular skills backfill
+  if (Array.isArray(s.talents)) {
+    s.talents = s.talents.map((t: any) => {
+      const ct = t.colorTrait === 'gold' ? 'yellow' : t.colorTrait;
+      let gender: Gender = t.gender;
+      if (!gender) {
+        if (t.role === 'lead_actor' || t.role === 'support_actor') gender = 'male';
+        else if (t.role === 'lead_actress' || t.role === 'support_actress') gender = 'female';
+        else gender = Math.random() < 0.5 ? 'male' : 'female';
+      }
+      return ensureGranularSkills({ ...t, colorTrait: ct, gender });
+    }) as Talent[];
+  }
+  if (Array.isArray((s as any).audience)) {
+    (s as any).audience = (s as any).audience.map((a: any) => ({ ...a, preferredColor: a.preferredColor === 'gold' ? 'yellow' : a.preferredColor }));
+  }
+  if (!s.relationships) s.relationships = {};
+  if (!Array.isArray(s.streamingServices)) s.streamingServices = [];
+  // Movies: ensure releaseStrategy + inStreamingServiceIds present
+  if (Array.isArray(s.movies)) {
+    s.movies = s.movies.map((m: Movie) => ({
+      ...m,
+      releaseStrategy: m.releaseStrategy || 'theatrical',
+      inStreamingServiceIds: m.inStreamingServiceIds || [],
+    }));
+  }
+  return s;
+}
+
+type Ctx = {
+  state: GameState | null;
+  loading: boolean;
+  startNewGame: (name: string, logoIdx: number) => Promise<void>;
+  resetGame: () => Promise<void>;
+  save: () => Promise<void>;
+  setState: (s: GameState) => void;
+  simulateWeek: () => void;
+  simulateMultiple: (weeks: number) => void;
+  createMovie: typeof createMov;
+  launchStreamingService: (args: LaunchStreamingArgs) => { error?: string };
+  updateStreamingService: (id: string, patch: Parameters<typeof updateSvc>[2]) => { error?: string };
+  deleteStreamingService: (id: string) => { error?: string };
+  addMovieToStreaming: (serviceId: string, movieId: string) => { error?: string };
+  removeMovieFromStreaming: (serviceId: string, movieId: string) => void;
+  hireTalent: (args: HireTalentArgs) => { error?: string };
+  fireTalent: (talentId: string) => { error?: string };
+};
+
+const GameCtx = createContext<Ctx | null>(null);
+
+export function GameProvider({ children }: { children: React.ReactNode }) {
+  const [state, setStateInner] = useState<GameState | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        let raw = await AsyncStorage.getItem(STORAGE_KEY);
+        // If v4 missing, attempt to migrate from a legacy save
+        if (!raw) {
+          for (const k of LEGACY_KEYS) {
+            const legacy = await AsyncStorage.getItem(k);
+            if (legacy) {
+              try {
+                const migrated = migrate(JSON.parse(legacy));
+                await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+                raw = JSON.stringify(migrated);
+                break;
+              } catch { /* ignore bad legacy */ }
+            }
+          }
+        }
+        if (raw) {
+          setStateInner(migrate(JSON.parse(raw)));
+        }
+      } catch (e) {
+        console.warn('load failed', e);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const persist = useCallback(async (s: GameState) => {
+    try { await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) { console.warn('save failed', e); }
+  }, []);
+
+  const setState = useCallback((s: GameState) => {
+    setStateInner(s);
+    persist(s);
+  }, [persist]);
+
+  const startNewGame = useCallback(async (name: string, logoIdx: number) => {
+    const fresh = newGame(name, logoIdx);
+    setStateInner(fresh);
+    await persist(fresh);
+  }, [persist]);
+
+  const resetGame = useCallback(async () => {
+    await AsyncStorage.removeItem(STORAGE_KEY);
+    setStateInner(null);
+  }, []);
+
+  const save = useCallback(async () => { if (state) await persist(state); }, [state, persist]);
+
+  const simulateWeek = useCallback(() => {
+    if (!state) return;
+    const next = simWeek(state);
+    setStateInner(next);
+    persist(next);
+  }, [state, persist]);
+
+  const simulateMultiple = useCallback((weeks: number) => {
+    if (!state) return;
+    const next = simMulti(state, weeks);
+    setStateInner(next);
+    persist(next);
+  }, [state, persist]);
+
+  const createMovie: typeof createMov = useCallback((s, args) => {
+    const result = createMov(s, args);
+    if (!result.error) {
+      setStateInner(result.state);
+      persist(result.state);
+    }
+    return result;
+  }, [persist]);
+
+  const launchStreamingService = useCallback((args: LaunchStreamingArgs) => {
+    if (!state) return { error: 'No game.' };
+    const r = launchSvc(state, args);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const updateStreamingService = useCallback((id: string, patch: Parameters<typeof updateSvc>[2]) => {
+    if (!state) return { error: 'No game.' };
+    const r = updateSvc(state, id, patch);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const deleteStreamingService = useCallback((id: string) => {
+    if (!state) return { error: 'No game.' };
+    const r = deleteSvc(state, id);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const addMovieToStreaming = useCallback((serviceId: string, movieId: string) => {
+    if (!state) return { error: 'No game.' };
+    const r = addToStream(state, serviceId, movieId);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const removeMovieFromStreaming = useCallback((serviceId: string, movieId: string) => {
+    if (!state) return;
+    const r = removeFromStream(state, serviceId, movieId);
+    setStateInner(r.state);
+    persist(r.state);
+  }, [state, persist]);
+
+  const hireTalent = useCallback((args: HireTalentArgs) => {
+    if (!state) return { error: 'No game.' };
+    const r = hireT(state, args);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const fireTalent = useCallback((talentId: string) => {
+    if (!state) return { error: 'No game.' };
+    const r = fireT(state, talentId);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  return (
+    <GameCtx.Provider value={{
+      state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie,
+      launchStreamingService, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming,
+      hireTalent, fireTalent,
+    }}>
+      {children}
+    </GameCtx.Provider>
+  );
+}
+
+export function useGame(): Ctx {
+  const ctx = useContext(GameCtx);
+  if (!ctx) throw new Error('useGame must be used within GameProvider');
+  return ctx;
+}
