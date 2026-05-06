@@ -217,9 +217,12 @@ export function createMovie(state: GameState, args: CreateMovieArgs): { state: G
 
 export interface LaunchStreamingArgs { name: string; tiers: import('./types').SubscriptionTier[]; }
 
+export const MAX_PLAYER_STREAMING_SERVICES = 3;
+
 export function launchPlayerStreamingService(state: GameState, args: LaunchStreamingArgs): { state: GameState; service?: StreamingService; error?: string } {
-  if ((state.streamingServices || []).some(s => s.studioId === state.player.id)) {
-    return { state, error: 'You already operate a streaming service.' };
+  const playerServices = (state.streamingServices || []).filter(s => s.studioId === state.player.id);
+  if (playerServices.length >= MAX_PLAYER_STREAMING_SERVICES) {
+    return { state, error: `You can only operate up to ${MAX_PLAYER_STREAMING_SERVICES} streaming services.` };
   }
   const cost = 0.2; // $200M (in $B)
   if (state.player.cash < cost) return { state, error: `Need $${(cost * 1000).toFixed(0)}M to launch (have $${(state.player.cash * 1000).toFixed(0)}M).` };
@@ -294,6 +297,70 @@ export function removeMovieFromStreaming(state: GameState, serviceId: string, mo
     ? { ...m, inStreamingServiceIds: (m.inStreamingServiceIds || []).filter(sid => sid !== serviceId) }
     : m);
   return { state: { ...state, streamingServices: services, movies } };
+}
+
+// ---------- Talent Hire/Fire Operations ----------
+
+export interface HireTalentArgs {
+  talentId: string;
+  contractType: 'exclusive' | 'preferred'; // exclusive = only works for you, preferred = priority access
+  durationYears: number; // 1-5 years
+}
+
+export function hireTalent(state: GameState, args: HireTalentArgs): { state: GameState; error?: string } {
+  const talent = state.talents.find(t => t.id === args.talentId);
+  if (!talent) return { state, error: 'Talent not found.' };
+  if (talent.retired) return { state, error: 'This talent has retired.' };
+  if (talent.underContract?.studioId) {
+    const studio = talent.underContract.studioId === state.player.id 
+      ? state.player 
+      : state.rivals.find(r => r.id === talent.underContract?.studioId);
+    return { state, error: `Already under contract with ${studio?.name || 'another studio'}.` };
+  }
+  
+  // Calculate contract cost based on fame, skill, and duration
+  const baseCost = talent.salary * (args.contractType === 'exclusive' ? 3 : 1.5);
+  const yearMultiplier = args.durationYears;
+  const totalCost = +(baseCost * yearMultiplier).toFixed(2); // in millions
+  const costB = totalCost / 1000; // in billions
+  
+  if (state.player.cash < costB) {
+    return { state, error: `Not enough cash. Contract costs $${totalCost.toFixed(1)}M (have $${(state.player.cash * 1000).toFixed(1)}M).` };
+  }
+  
+  const expiresYear = state.year + args.durationYears;
+  const expiresWeek = state.week;
+  
+  const updatedTalents = state.talents.map(t => 
+    t.id === args.talentId 
+      ? { ...t, underContract: { studioId: state.player.id, expiresYear, expiresWeek, rehireBonus: 15 } }
+      : t
+  );
+  const updatedPlayer = { ...state.player, cash: +(state.player.cash - costB).toFixed(3) };
+  const newsLog = [
+    { week: state.week, year: state.year, text: `${state.player.name} signs ${talent.name} to a ${args.durationYears}-year ${args.contractType} contract.` },
+    ...state.newsLog
+  ].slice(0, 100);
+  
+  return { state: { ...state, talents: updatedTalents, player: updatedPlayer, newsLog } };
+}
+
+export function fireTalent(state: GameState, talentId: string): { state: GameState; error?: string } {
+  const talent = state.talents.find(t => t.id === talentId);
+  if (!talent) return { state, error: 'Talent not found.' };
+  if (!talent.underContract || talent.underContract.studioId !== state.player.id) {
+    return { state, error: 'This talent is not under contract with your studio.' };
+  }
+  
+  const updatedTalents = state.talents.map(t => 
+    t.id === talentId ? { ...t, underContract: undefined } : t
+  );
+  const newsLog = [
+    { week: state.week, year: state.year, text: `${state.player.name} releases ${talent.name} from their contract.` },
+    ...state.newsLog
+  ].slice(0, 100);
+  
+  return { state: { ...state, talents: updatedTalents, newsLog } };
 }
 
 function ageAndRetireTalents(talents: Talent[], weeks: number): { talents: Talent[]; retired: Talent[]; replacements: Talent[] } {

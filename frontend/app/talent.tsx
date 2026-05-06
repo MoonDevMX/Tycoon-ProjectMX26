@@ -1,12 +1,18 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ScrollView, Modal, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useState, useMemo } from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, Avatar } from '../src/ui/components';
-import { ColorTrait, Gender } from '../src/game/types';
+import { ColorTrait, Gender, Talent } from '../src/game/types';
 import { COLORS, COLOR_HEX, COLOR_LABEL } from '../src/game/data';
+
+function notify(title: string, msg: string) {
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${msg}`);
+  else Alert.alert(title, msg);
+}
 
 type RoleFilter = 'all' | 'writer' | 'director' | 'leading' | 'supporting';
 type AgeBand = 'any' | 'young' | 'mid' | 'veteran';
@@ -59,7 +65,7 @@ function prettyRole(r: string) {
 
 export default function TalentScreen() {
   const router = useRouter();
-  const { state } = useGame();
+  const { state, hireTalent, fireTalent } = useGame();
 
   const [role, setRole] = useState<RoleFilter>('all');
   const [gender, setGender] = useState<'any' | Gender>('any');
@@ -68,6 +74,8 @@ export default function TalentScreen() {
   const [starBand, setStarBand] = useState<StarBand>('any');
   const [sortKey, setSortKey] = useState<SortKey>('skill');
   const [search, setSearch] = useState('');
+  const [hireModal, setHireModal] = useState<Talent | null>(null);
+  const [contractYears, setContractYears] = useState(2);
 
   const data = useMemo(() => {
     if (!state) return [];
@@ -101,6 +109,34 @@ export default function TalentScreen() {
   if (!state) return null;
 
   const totalCount = state.talents.filter(t => !t.retired).length;
+  const mySignedCount = state.talents.filter(t => t.underContract?.studioId === state.player.id).length;
+
+  const handleHire = () => {
+    if (!hireModal) return;
+    const cost = hireModal.salary * 1.5 * contractYears;
+    const r = hireTalent({ talentId: hireModal.id, contractType: 'preferred', durationYears: contractYears });
+    if (r.error) {
+      notify('Cannot Sign', r.error);
+    } else {
+      notify('Contract Signed!', `${hireModal.name} is now under a ${contractYears}-year contract.`);
+      setHireModal(null);
+    }
+  };
+
+  const handleFire = (talent: Talent) => {
+    const r = fireTalent(talent.id);
+    if (r.error) {
+      notify('Cannot Release', r.error);
+    } else {
+      notify('Contract Terminated', `${talent.name} has been released from their contract.`);
+    }
+  };
+
+  const getContractStatus = (t: Talent) => {
+    if (!t.underContract) return null;
+    if (t.underContract.studioId === state.player.id) return 'mine';
+    return 'other';
+  };
 
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
@@ -116,6 +152,13 @@ export default function TalentScreen() {
         />
         <Text style={s.count}>{data.length} / {totalCount}</Text>
       </View>
+
+      {mySignedCount > 0 && (
+        <View style={s.signedBanner}>
+          <MaterialCommunityIcons name="account-check" size={18} color={T.green} />
+          <Text style={s.signedText}>{mySignedCount} talent{mySignedCount > 1 ? 's' : ''} signed to your studio</Text>
+        </View>
+      )}
 
       <ScrollView style={s.filterStrip} contentContainerStyle={{ paddingVertical: 4 }} showsVerticalScrollIndicator={false}>
         <FilterRow opts={ROLE_OPTS} value={role} onChange={setRole} testIdPrefix="role" />
@@ -133,26 +176,98 @@ export default function TalentScreen() {
         initialNumToRender={20}
         windowSize={12}
         removeClippedSubviews
-        renderItem={({ item }) => (
-          <TouchableOpacity style={s.row} onPress={() => router.push(`/talent/${item.id}`)} testID={`talent-${item.id}`}>
-            <Avatar skin={item.avatarColor} hair={item.hairColor} size={56} />
-            <View style={{ flex: 1, paddingHorizontal: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={s.name} numberOfLines={1}>{item.name}</Text>
-                <View style={[s.dot, { backgroundColor: COLOR_HEX[item.colorTrait] }]} />
+        renderItem={({ item }) => {
+          const contractStatus = getContractStatus(item);
+          return (
+            <View style={[s.row, contractStatus === 'mine' && s.rowMine, contractStatus === 'other' && s.rowOther]}>
+              <TouchableOpacity style={s.rowMain} onPress={() => router.push(`/talent/${item.id}`)} testID={`talent-${item.id}`}>
+                <Avatar skin={item.avatarColor} hair={item.hairColor} size={56} />
+                <View style={{ flex: 1, paddingHorizontal: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={s.name} numberOfLines={1}>{item.name}</Text>
+                    <View style={[s.dot, { backgroundColor: COLOR_HEX[item.colorTrait] }]} />
+                    {contractStatus === 'mine' && (
+                      <View style={s.signedTag}>
+                        <Text style={s.signedTagTxt}>SIGNED</Text>
+                      </View>
+                    )}
+                    {contractStatus === 'other' && (
+                      <View style={[s.signedTag, { backgroundColor: T.orange }]}>
+                        <Text style={s.signedTagTxt}>TAKEN</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={s.sub}>{prettyRole(item.role)} · {item.gender === 'female' ? 'F' : 'M'} · Age {item.age}</Text>
+                  <Text style={s.sub2}>Skill {item.skill} · Fame {item.fame}</Text>
+                </View>
+                <Text style={s.salary}>{item.salary.toFixed(1)}M</Text>
+              </TouchableOpacity>
+              <View style={s.actionBtns}>
+                {contractStatus === 'mine' ? (
+                  <TouchableOpacity style={s.fireBtn} onPress={() => handleFire(item)} testID={`fire-${item.id}`}>
+                    <MaterialCommunityIcons name="account-off" size={20} color={T.orange} />
+                  </TouchableOpacity>
+                ) : contractStatus === 'other' ? null : (
+                  <TouchableOpacity style={s.hireBtn} onPress={() => setHireModal(item)} testID={`hire-${item.id}`}>
+                    <MaterialCommunityIcons name="account-plus" size={20} color={T.green} />
+                  </TouchableOpacity>
+                )}
               </View>
-              <Text style={s.sub}>{prettyRole(item.role)} · {item.gender === 'female' ? 'F' : 'M'} · Age {item.age}</Text>
-              <Text style={s.sub2}>Skill {item.skill} · Fame {item.fame}</Text>
             </View>
-            <Text style={s.salary}>{item.salary.toFixed(1)}M</Text>
-          </TouchableOpacity>
-        )}
+          );
+        }}
         ListEmptyComponent={(
           <View style={{ padding: 24 }}>
             <Text style={{ color: T.textDim, textAlign: 'center' }}>No talents match these filters.</Text>
           </View>
         )}
       />
+
+      {/* Hire Modal */}
+      <Modal visible={!!hireModal} transparent animationType="fade" onRequestClose={() => setHireModal(null)}>
+        <View style={s.modalBg}>
+          <View style={s.modalCard}>
+            {hireModal && (
+              <>
+                <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                  <Avatar skin={hireModal.avatarColor} hair={hireModal.hairColor} size={72} />
+                  <Text style={s.modalName}>{hireModal.name}</Text>
+                  <Text style={s.modalSub}>{prettyRole(hireModal.role)} · Skill {hireModal.skill} · Fame {hireModal.fame}</Text>
+                </View>
+                
+                <Text style={s.modalLabel}>Contract Duration</Text>
+                <View style={s.yearRow}>
+                  {[1, 2, 3, 5].map(y => (
+                    <TouchableOpacity 
+                      key={y} 
+                      style={[s.yearChip, contractYears === y && s.yearChipActive]} 
+                      onPress={() => setContractYears(y)}
+                    >
+                      <Text style={[s.yearTxt, contractYears === y && s.yearTxtActive]}>{y} Year{y > 1 ? 's' : ''}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View style={s.costRow}>
+                  <Text style={s.costLabel}>Contract Cost:</Text>
+                  <Text style={s.costValue}>${(hireModal.salary * 1.5 * contractYears).toFixed(1)}M</Text>
+                </View>
+                <Text style={s.costHint}>Preferred contract: 1.5× salary × years</Text>
+
+                <View style={s.modalBtns}>
+                  <TouchableOpacity style={s.cancelBtn} onPress={() => setHireModal(null)}>
+                    <Text style={s.cancelTxt}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={s.confirmBtn} onPress={handleHire}>
+                    <MaterialCommunityIcons name="account-check" size={18} color={T.cardDark} />
+                    <Text style={s.confirmTxt}>Sign Contract</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -217,9 +332,39 @@ const s = StyleSheet.create({
   chip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16 },
   chipT: { color: T.text, fontWeight: '800', fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },
+  rowMine: { borderColor: T.green, borderWidth: 2 },
+  rowOther: { borderColor: T.orange, opacity: 0.7 },
+  rowMain: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   name: { color: T.text, fontWeight: '800', fontSize: 15, flexShrink: 1 },
   sub: { color: T.textDim, fontSize: 12, marginTop: 2 },
   sub2: { color: T.textDim, fontSize: 11, marginTop: 1 },
   salary: { color: T.green, fontWeight: '800' },
   dot: { width: 10, height: 10, borderRadius: 5 },
+  signedBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: T.green + '22', paddingVertical: 6, gap: 6 },
+  signedText: { color: T.green, fontWeight: '700', fontSize: 12 },
+  signedTag: { backgroundColor: T.green, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
+  signedTagTxt: { color: T.cardDark, fontSize: 9, fontWeight: '900' },
+  actionBtns: { paddingLeft: 8 },
+  hireBtn: { backgroundColor: T.green + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.green },
+  fireBtn: { backgroundColor: T.orange + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.orange },
+  // Modal styles
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: T.cardDark, padding: 20, borderRadius: 16, width: '100%', maxWidth: 360, borderWidth: 2, borderColor: T.border },
+  modalName: { color: T.text, fontSize: 20, fontWeight: '900', marginTop: 8 },
+  modalSub: { color: T.textDim, fontSize: 13, marginTop: 4 },
+  modalLabel: { color: T.textDim, fontSize: 12, fontWeight: '800', marginTop: 12, marginBottom: 6 },
+  yearRow: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
+  yearChip: { backgroundColor: T.card, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8, borderWidth: 2, borderColor: T.border },
+  yearChipActive: { backgroundColor: T.cyan, borderColor: T.cyan },
+  yearTxt: { color: T.text, fontWeight: '800', fontSize: 13 },
+  yearTxtActive: { color: T.cardDark },
+  costRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: T.border },
+  costLabel: { color: T.textDim, fontSize: 14, fontWeight: '700' },
+  costValue: { color: T.green, fontSize: 20, fontWeight: '900' },
+  costHint: { color: T.textMute, fontSize: 11, marginTop: 4, textAlign: 'right' },
+  modalBtns: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  cancelBtn: { flex: 1, backgroundColor: T.card, paddingVertical: 12, borderRadius: 8, alignItems: 'center', borderWidth: 2, borderColor: T.border },
+  cancelTxt: { color: T.text, fontWeight: '800' },
+  confirmBtn: { flex: 1.5, backgroundColor: T.green, paddingVertical: 12, borderRadius: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  confirmTxt: { color: T.cardDark, fontWeight: '900' },
 });

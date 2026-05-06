@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { GameState, Talent, Gender, Movie } from './types';
-import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, LaunchStreamingArgs } from './sim';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, LaunchStreamingArgs, HireTalentArgs } from './sim';
 
 const STORAGE_KEY = 'mooncinema_save_v4';
 const LEGACY_KEYS = ['mooncinema_save_v3'];
@@ -52,6 +52,8 @@ type Ctx = {
   updateStreamingService: (id: string, patch: Parameters<typeof updateSvc>[2]) => { error?: string };
   addMovieToStreaming: (serviceId: string, movieId: string) => { error?: string };
   removeMovieFromStreaming: (serviceId: string, movieId: string) => void;
+  hireTalent: (args: HireTalentArgs) => { error?: string };
+  fireTalent: (talentId: string) => { error?: string };
 };
 
 const GameCtx = createContext<Ctx | null>(null);
@@ -171,10 +173,31 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     persist(r.state);
   }, [state, persist]);
 
+  const hireTalent = useCallback((args: HireTalentArgs) => {
+    if (!state) return { error: 'No game.' };
+    const r = hireT(state, args);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
+  const fireTalent = useCallback((talentId: string) => {
+    if (!state) return { error: 'No game.' };
+    const r = fireT(state, talentId);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
   return (
     <GameCtx.Provider value={{
       state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie,
       launchStreamingService, updateStreamingService, addMovieToStreaming, removeMovieFromStreaming,
+      hireTalent, fireTalent,
     }}>
       {children}
     </GameCtx.Provider>
