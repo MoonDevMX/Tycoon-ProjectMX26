@@ -1,13 +1,14 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ScrollView, Modal, Platform, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ScrollView, Modal, Platform, Alert, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, Avatar } from '../src/ui/components';
 import { ColorTrait, Gender, Talent } from '../src/game/types';
 import { COLORS, COLOR_HEX, COLOR_LABEL } from '../src/game/data';
+import { calculateTalentExpectations, calculateAcceptance } from '../src/game/sim';
 
 function notify(title: string, msg: string) {
   if (Platform.OS === 'web') window.alert(`${title}\n\n${msg}`);
@@ -74,8 +75,21 @@ export default function TalentScreen() {
   const [starBand, setStarBand] = useState<StarBand>('any');
   const [sortKey, setSortKey] = useState<SortKey>('skill');
   const [search, setSearch] = useState('');
+  
+  // Hire modal state
   const [hireModal, setHireModal] = useState<Talent | null>(null);
-  const [contractYears, setContractYears] = useState(2);
+  const [numMovies, setNumMovies] = useState(2);
+  const [upfrontInput, setUpfrontInput] = useState('');
+  const [boPercentInput, setBoPercentInput] = useState('');
+
+  // Initialize inputs when modal opens
+  useEffect(() => {
+    if (hireModal) {
+      const exp = calculateTalentExpectations(hireModal, numMovies);
+      setUpfrontInput(exp.minUpfront.toFixed(1));
+      setBoPercentInput(exp.minBoPercent.toString());
+    }
+  }, [hireModal, numMovies]);
 
   const data = useMemo(() => {
     if (!state) return [];
@@ -97,7 +111,13 @@ export default function TalentScreen() {
       const q = search.toLowerCase().trim();
       arr = arr.filter(t => t.name.toLowerCase().includes(q));
     }
+    
+    // Sort: HIRED FIRST, then by selected key
     arr = [...arr].sort((a, b) => {
+      const aHired = a.underContract?.studioId === state.player.id ? 1 : 0;
+      const bHired = b.underContract?.studioId === state.player.id ? 1 : 0;
+      if (bHired !== aHired) return bHired - aHired; // Hired first
+      
       if (sortKey === 'skill') return b.skill - a.skill;
       if (sortKey === 'fame') return b.fame - a.fame;
       if (sortKey === 'salary') return b.salary - a.salary;
@@ -111,14 +131,18 @@ export default function TalentScreen() {
   const totalCount = state.talents.filter(t => !t.retired).length;
   const mySignedCount = state.talents.filter(t => t.underContract?.studioId === state.player.id).length;
 
+  const upfront = parseFloat(upfrontInput) || 0;
+  const boPercent = parseFloat(boPercentInput) || 0;
+  const acceptance = hireModal ? calculateAcceptance(hireModal, numMovies, upfront, boPercent) : null;
+  const expectations = hireModal ? calculateTalentExpectations(hireModal, numMovies) : null;
+
   const handleHire = () => {
     if (!hireModal) return;
-    const cost = hireModal.salary * 1.5 * contractYears;
-    const r = hireTalent({ talentId: hireModal.id, contractType: 'preferred', durationYears: contractYears });
+    const r = hireTalent({ talentId: hireModal.id, numMovies, upfrontPayment: upfront, boPercent });
     if (r.error) {
-      notify('Cannot Sign', r.error);
+      notify(r.accepted === false ? 'Offer Rejected' : 'Cannot Sign', r.error);
     } else {
-      notify('Contract Signed!', `${hireModal.name} is now under a ${contractYears}-year contract.`);
+      notify('Contract Signed!', `${hireModal.name} accepted your ${numMovies}-movie deal!`);
       setHireModal(null);
     }
   };
@@ -128,7 +152,7 @@ export default function TalentScreen() {
     if (r.error) {
       notify('Cannot Release', r.error);
     } else {
-      notify('Contract Terminated', `${talent.name} has been released from their contract.`);
+      notify('Contract Terminated', `${talent.name} has been released.`);
     }
   };
 
@@ -136,6 +160,14 @@ export default function TalentScreen() {
     if (!t.underContract) return null;
     if (t.underContract.studioId === state.player.id) return 'mine';
     return 'other';
+  };
+
+  const verdictColor = (v: string) => {
+    if (v === 'will_accept') return T.green;
+    if (v === 'likely_accept') return '#8BC34A';
+    if (v === 'considering') return T.yellow;
+    if (v === 'unlikely') return T.orange;
+    return '#E74C3C';
   };
 
   return (
@@ -183,12 +215,12 @@ export default function TalentScreen() {
               <TouchableOpacity style={s.rowMain} onPress={() => router.push(`/talent/${item.id}`)} testID={`talent-${item.id}`}>
                 <Avatar skin={item.avatarColor} hair={item.hairColor} size={56} />
                 <View style={{ flex: 1, paddingHorizontal: 10 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Text style={s.name} numberOfLines={1}>{item.name}</Text>
                     <View style={[s.dot, { backgroundColor: COLOR_HEX[item.colorTrait] }]} />
                     {contractStatus === 'mine' && (
                       <View style={s.signedTag}>
-                        <Text style={s.signedTagTxt}>SIGNED</Text>
+                        <Text style={s.signedTagTxt}>{item.underContract?.remainingMovies} MOVIE{(item.underContract?.remainingMovies || 0) > 1 ? 'S' : ''}</Text>
                       </View>
                     )}
                     {contractStatus === 'other' && (
@@ -225,48 +257,98 @@ export default function TalentScreen() {
 
       {/* Hire Modal */}
       <Modal visible={!!hireModal} transparent animationType="fade" onRequestClose={() => setHireModal(null)}>
-        <View style={s.modalBg}>
-          <View style={s.modalCard}>
-            {hireModal && (
-              <>
-                <View style={{ alignItems: 'center', marginBottom: 12 }}>
-                  <Avatar skin={hireModal.avatarColor} hair={hireModal.hairColor} size={72} />
-                  <Text style={s.modalName}>{hireModal.name}</Text>
-                  <Text style={s.modalSub}>{prettyRole(hireModal.role)} · Skill {hireModal.skill} · Fame {hireModal.fame}</Text>
-                </View>
-                
-                <Text style={s.modalLabel}>Contract Duration</Text>
-                <View style={s.yearRow}>
-                  {[1, 2, 3, 5].map(y => (
-                    <TouchableOpacity 
-                      key={y} 
-                      style={[s.yearChip, contractYears === y && s.yearChipActive]} 
-                      onPress={() => setContractYears(y)}
-                    >
-                      <Text style={[s.yearTxt, contractYears === y && s.yearTxtActive]}>{y} Year{y > 1 ? 's' : ''}</Text>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+          <View style={s.modalBg}>
+            <View style={s.modalCard}>
+              {hireModal && expectations && acceptance && (
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                    <Avatar skin={hireModal.avatarColor} hair={hireModal.hairColor} size={72} />
+                    <Text style={s.modalName}>{hireModal.name}</Text>
+                    <Text style={s.modalSub}>{prettyRole(hireModal.role)} · Skill {hireModal.skill} · Fame {hireModal.fame}</Text>
+                    <Text style={s.modalSub}>Base Salary: ${hireModal.salary.toFixed(1)}M/movie</Text>
+                  </View>
+                  
+                  <Text style={s.modalLabel}>Contract Length (Movies)</Text>
+                  <View style={s.movieRow}>
+                    {[1, 2, 3].map(n => (
+                      <TouchableOpacity 
+                        key={n} 
+                        style={[s.movieChip, numMovies === n && s.movieChipActive]} 
+                        onPress={() => setNumMovies(n)}
+                      >
+                        <Text style={[s.movieTxt, numMovies === n && s.movieTxtActive]}>
+                          {n} Movie{n > 1 ? 's' : ''}
+                        </Text>
+                        <Text style={[s.discountTxt, numMovies === n && { color: T.cardDark }]}>
+                          {n === 1 ? 'Full price' : n === 2 ? '10% discount' : '20% discount'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <View style={s.inputSection}>
+                    <View style={s.inputRow}>
+                      <View style={s.inputGroup}>
+                        <Text style={s.inputLabel}>Upfront Payment ($M)</Text>
+                        <TextInput
+                          style={s.input}
+                          value={upfrontInput}
+                          onChangeText={setUpfrontInput}
+                          keyboardType="decimal-pad"
+                          placeholder="0.0"
+                          placeholderTextColor={T.textMute}
+                        />
+                        <Text style={s.inputHint}>Range: ${expectations.minUpfront.toFixed(1)} - ${expectations.maxUpfront.toFixed(1)}M</Text>
+                      </View>
+                      <View style={s.inputGroup}>
+                        <Text style={s.inputLabel}>Box Office % (0-15)</Text>
+                        <TextInput
+                          style={s.input}
+                          value={boPercentInput}
+                          onChangeText={setBoPercentInput}
+                          keyboardType="decimal-pad"
+                          placeholder="0"
+                          placeholderTextColor={T.textMute}
+                        />
+                        <Text style={s.inputHint}>Expects: {expectations.minBoPercent}-{expectations.maxBoPercent}%</Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Acceptance Indicator */}
+                  <View style={[s.acceptanceBox, { borderColor: verdictColor(acceptance.verdict) }]}>
+                    <View style={s.acceptanceHeader}>
+                      <MaterialCommunityIcons 
+                        name={acceptance.verdict === 'will_accept' || acceptance.verdict === 'likely_accept' ? 'thumb-up' : acceptance.verdict === 'considering' ? 'help-circle' : 'thumb-down'} 
+                        size={24} 
+                        color={verdictColor(acceptance.verdict)} 
+                      />
+                      <Text style={[s.acceptanceVerdict, { color: verdictColor(acceptance.verdict) }]}>
+                        {acceptance.verdict.replace('_', ' ').toUpperCase()}
+                      </Text>
+                      <Text style={s.acceptanceProb}>{Math.round(acceptance.probability * 100)}%</Text>
+                    </View>
+                    <Text style={s.acceptanceReason}>{acceptance.reason}</Text>
+                    <Text style={s.acceptanceTotal}>
+                      Est. total value: ${(upfront + 150 * (boPercent / 100) * numMovies).toFixed(1)}M vs expected ${expectations.expectedTotal.toFixed(1)}M
+                    </Text>
+                  </View>
+
+                  <View style={s.modalBtns}>
+                    <TouchableOpacity style={s.cancelBtn} onPress={() => setHireModal(null)}>
+                      <Text style={s.cancelTxt}>Cancel</Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
-
-                <View style={s.costRow}>
-                  <Text style={s.costLabel}>Contract Cost:</Text>
-                  <Text style={s.costValue}>${(hireModal.salary * 1.5 * contractYears).toFixed(1)}M</Text>
-                </View>
-                <Text style={s.costHint}>Preferred contract: 1.5× salary × years</Text>
-
-                <View style={s.modalBtns}>
-                  <TouchableOpacity style={s.cancelBtn} onPress={() => setHireModal(null)}>
-                    <Text style={s.cancelTxt}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={s.confirmBtn} onPress={handleHire}>
-                    <MaterialCommunityIcons name="account-check" size={18} color={T.cardDark} />
-                    <Text style={s.confirmTxt}>Sign Contract</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
+                    <TouchableOpacity style={[s.confirmBtn, { opacity: upfront > 0 ? 1 : 0.5 }]} onPress={handleHire} disabled={upfront <= 0}>
+                      <MaterialCommunityIcons name="handshake" size={18} color={T.cardDark} />
+                      <Text style={s.confirmTxt}>Make Offer</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              )}
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -328,7 +410,7 @@ const s = StyleSheet.create({
   searchWrap: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6, gap: 8 },
   search: { flex: 1, backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, color: T.text, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, fontSize: 14 },
   count: { color: T.textDim, fontWeight: '700', fontSize: 12, minWidth: 56, textAlign: 'right' },
-  filterStrip: { maxHeight: 220 },
+  filterStrip: { maxHeight: 180 },
   chip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16 },
   chipT: { color: T.text, fontWeight: '800', fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },
@@ -348,21 +430,30 @@ const s = StyleSheet.create({
   hireBtn: { backgroundColor: T.green + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.green },
   fireBtn: { backgroundColor: T.orange + '33', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: T.orange },
   // Modal styles
-  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
-  modalCard: { backgroundColor: T.cardDark, padding: 20, borderRadius: 16, width: '100%', maxWidth: 360, borderWidth: 2, borderColor: T.border },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 16, width: '100%', maxWidth: 400, maxHeight: '90%', borderWidth: 2, borderColor: T.border },
   modalName: { color: T.text, fontSize: 20, fontWeight: '900', marginTop: 8 },
-  modalSub: { color: T.textDim, fontSize: 13, marginTop: 4 },
+  modalSub: { color: T.textDim, fontSize: 12, marginTop: 2 },
   modalLabel: { color: T.textDim, fontSize: 12, fontWeight: '800', marginTop: 12, marginBottom: 6 },
-  yearRow: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
-  yearChip: { backgroundColor: T.card, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8, borderWidth: 2, borderColor: T.border },
-  yearChipActive: { backgroundColor: T.cyan, borderColor: T.cyan },
-  yearTxt: { color: T.text, fontWeight: '800', fontSize: 13 },
-  yearTxtActive: { color: T.cardDark },
-  costRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: T.border },
-  costLabel: { color: T.textDim, fontSize: 14, fontWeight: '700' },
-  costValue: { color: T.green, fontSize: 20, fontWeight: '900' },
-  costHint: { color: T.textMute, fontSize: 11, marginTop: 4, textAlign: 'right' },
-  modalBtns: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  movieRow: { flexDirection: 'row', gap: 8 },
+  movieChip: { flex: 1, backgroundColor: T.card, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 8, borderWidth: 2, borderColor: T.border, alignItems: 'center' },
+  movieChipActive: { backgroundColor: T.cyan, borderColor: T.cyan },
+  movieTxt: { color: T.text, fontWeight: '900', fontSize: 14 },
+  movieTxtActive: { color: T.cardDark },
+  discountTxt: { color: T.textMute, fontSize: 10, marginTop: 2 },
+  inputSection: { marginTop: 12 },
+  inputRow: { flexDirection: 'row', gap: 12 },
+  inputGroup: { flex: 1 },
+  inputLabel: { color: T.textDim, fontSize: 11, fontWeight: '800', marginBottom: 4 },
+  input: { backgroundColor: T.card, borderWidth: 2, borderColor: T.border, color: T.text, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, fontSize: 18, fontWeight: '900', textAlign: 'center' },
+  inputHint: { color: T.textMute, fontSize: 10, marginTop: 4, textAlign: 'center' },
+  acceptanceBox: { marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 2, backgroundColor: T.card },
+  acceptanceHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  acceptanceVerdict: { fontWeight: '900', fontSize: 14, flex: 1 },
+  acceptanceProb: { color: T.text, fontWeight: '900', fontSize: 18 },
+  acceptanceReason: { color: T.textDim, fontSize: 12, marginTop: 4 },
+  acceptanceTotal: { color: T.textMute, fontSize: 10, marginTop: 6 },
+  modalBtns: { flexDirection: 'row', gap: 10, marginTop: 14 },
   cancelBtn: { flex: 1, backgroundColor: T.card, paddingVertical: 12, borderRadius: 8, alignItems: 'center', borderWidth: 2, borderColor: T.border },
   cancelTxt: { color: T.text, fontWeight: '800' },
   confirmBtn: { flex: 1.5, backgroundColor: T.green, paddingVertical: 12, borderRadius: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 },

@@ -301,13 +301,102 @@ export function removeMovieFromStreaming(state: GameState, serviceId: string, mo
 
 // ---------- Talent Hire/Fire Operations ----------
 
-export interface HireTalentArgs {
-  talentId: string;
-  contractType: 'exclusive' | 'preferred'; // exclusive = only works for you, preferred = priority access
-  durationYears: number; // 1-5 years
+// Calculate what a talent expects for a contract based on fame, skill, movies
+export function calculateTalentExpectations(talent: Talent, numMovies: number): { 
+  minUpfront: number; 
+  maxUpfront: number; 
+  minBoPercent: number; 
+  maxBoPercent: number;
+  expectedTotal: number; // Total value they expect for the contract
+} {
+  // Base salary expectation per movie
+  const baseSalary = talent.salary;
+  
+  // Fame affects expectations (high fame = wants more)
+  const fameFactor = 0.7 + (talent.fame / 100) * 0.8; // 0.7 to 1.5
+  
+  // Skill affects minimum they'll accept
+  const skillFactor = 0.8 + (talent.skill / 100) * 0.4; // 0.8 to 1.2
+  
+  // Multi-movie discount: 1 movie = 100%, 2 movies = 90%, 3 movies = 80%
+  const bulkDiscount = numMovies === 1 ? 1.0 : numMovies === 2 ? 0.9 : 0.8;
+  
+  // Expected per-movie value
+  const perMovieValue = baseSalary * fameFactor * skillFactor * bulkDiscount;
+  const expectedTotal = perMovieValue * numMovies;
+  
+  // Upfront range: 40-80% of expected total
+  const minUpfront = +(expectedTotal * 0.4).toFixed(2);
+  const maxUpfront = +(expectedTotal * 0.8).toFixed(2);
+  
+  // BO percentage range based on fame (famous actors want BO points)
+  const baseBoMin = talent.fame >= 70 ? 3 : talent.fame >= 40 ? 1 : 0;
+  const baseBoMax = talent.fame >= 70 ? 12 : talent.fame >= 40 ? 8 : 5;
+  
+  return {
+    minUpfront,
+    maxUpfront,
+    minBoPercent: baseBoMin,
+    maxBoPercent: baseBoMax,
+    expectedTotal,
+  };
 }
 
-export function hireTalent(state: GameState, args: HireTalentArgs): { state: GameState; error?: string } {
+// Calculate acceptance probability based on offer vs expectations
+export function calculateAcceptance(talent: Talent, numMovies: number, upfront: number, boPercent: number): {
+  probability: number;
+  verdict: 'will_accept' | 'likely_accept' | 'considering' | 'unlikely' | 'will_reject';
+  reason: string;
+} {
+  const exp = calculateTalentExpectations(talent, numMovies);
+  
+  // Estimate BO value: assume average movie makes $150M, talent gets boPercent of that
+  const estimatedBoValue = 150 * (boPercent / 100) * numMovies;
+  const totalOfferValue = upfront + estimatedBoValue;
+  
+  // How does offer compare to expected?
+  const ratio = totalOfferValue / exp.expectedTotal;
+  
+  let probability: number;
+  let verdict: 'will_accept' | 'likely_accept' | 'considering' | 'unlikely' | 'will_reject';
+  let reason: string;
+  
+  if (ratio >= 1.2) {
+    probability = 0.98;
+    verdict = 'will_accept';
+    reason = 'Excellent offer, above expectations';
+  } else if (ratio >= 1.0) {
+    probability = 0.85;
+    verdict = 'likely_accept';
+    reason = 'Fair offer, meets expectations';
+  } else if (ratio >= 0.8) {
+    probability = 0.55;
+    verdict = 'considering';
+    reason = 'Below expectations, might negotiate';
+  } else if (ratio >= 0.6) {
+    probability = 0.25;
+    verdict = 'unlikely';
+    reason = 'Low offer, unlikely to accept';
+  } else {
+    probability = 0.05;
+    verdict = 'will_reject';
+    reason = 'Insulting offer, will reject';
+  }
+  
+  // Fame makes them pickier
+  if (talent.fame >= 80) probability *= 0.9;
+  
+  return { probability: Math.min(0.99, Math.max(0.01, probability)), verdict, reason };
+}
+
+export interface HireTalentArgs {
+  talentId: string;
+  numMovies: number;      // 1, 2, or 3 movies
+  upfrontPayment: number; // in $M
+  boPercent: number;      // 0-15%
+}
+
+export function hireTalent(state: GameState, args: HireTalentArgs): { state: GameState; error?: string; accepted?: boolean } {
   const talent = state.talents.find(t => t.id === args.talentId);
   if (!talent) return { state, error: 'Talent not found.' };
   if (talent.retired) return { state, error: 'This talent has retired.' };
@@ -318,31 +407,50 @@ export function hireTalent(state: GameState, args: HireTalentArgs): { state: Gam
     return { state, error: `Already under contract with ${studio?.name || 'another studio'}.` };
   }
   
-  // Calculate contract cost based on fame, skill, and duration
-  const baseCost = talent.salary * (args.contractType === 'exclusive' ? 3 : 1.5);
-  const yearMultiplier = args.durationYears;
-  const totalCost = +(baseCost * yearMultiplier).toFixed(2); // in millions
-  const costB = totalCost / 1000; // in billions
+  // Validate inputs
+  if (args.numMovies < 1 || args.numMovies > 3) return { state, error: 'Contract must be for 1-3 movies.' };
+  if (args.upfrontPayment < 0) return { state, error: 'Upfront payment cannot be negative.' };
+  if (args.boPercent < 0 || args.boPercent > 15) return { state, error: 'BO percentage must be 0-15%.' };
   
+  const costB = args.upfrontPayment / 1000; // Convert to billions
   if (state.player.cash < costB) {
-    return { state, error: `Not enough cash. Contract costs $${totalCost.toFixed(1)}M (have $${(state.player.cash * 1000).toFixed(1)}M).` };
+    return { state, error: `Not enough cash. Need $${args.upfrontPayment.toFixed(1)}M (have $${(state.player.cash * 1000).toFixed(1)}M).` };
   }
   
-  const expiresYear = state.year + args.durationYears;
-  const expiresWeek = state.week;
+  // Check if talent accepts
+  const acceptance = calculateAcceptance(talent, args.numMovies, args.upfrontPayment, args.boPercent);
+  const roll = Math.random();
+  
+  if (roll > acceptance.probability) {
+    // Rejected!
+    const newsLog = [
+      { week: state.week, year: state.year, text: `${talent.name} rejected ${state.player.name}'s contract offer. "${acceptance.reason}"` },
+      ...state.newsLog
+    ].slice(0, 100);
+    return { state: { ...state, newsLog }, error: `${talent.name} rejected your offer. ${acceptance.reason}.`, accepted: false };
+  }
+  
+  // Accepted! Create contract
+  const contract: import('./types').TalentContract = {
+    studioId: state.player.id,
+    remainingMovies: args.numMovies,
+    upfrontPaid: args.upfrontPayment,
+    boPercent: args.boPercent,
+    perMovieSalary: +(args.upfrontPayment / args.numMovies).toFixed(2),
+    signedWeek: state.week,
+    signedYear: state.year,
+  };
   
   const updatedTalents = state.talents.map(t => 
-    t.id === args.talentId 
-      ? { ...t, underContract: { studioId: state.player.id, expiresYear, expiresWeek, rehireBonus: 15 } }
-      : t
+    t.id === args.talentId ? { ...t, underContract: contract } : t
   );
   const updatedPlayer = { ...state.player, cash: +(state.player.cash - costB).toFixed(3) };
   const newsLog = [
-    { week: state.week, year: state.year, text: `${state.player.name} signs ${talent.name} to a ${args.durationYears}-year ${args.contractType} contract.` },
+    { week: state.week, year: state.year, text: `${state.player.name} signs ${talent.name} to a ${args.numMovies}-movie deal ($${args.upfrontPayment.toFixed(1)}M + ${args.boPercent}% BO).` },
     ...state.newsLog
   ].slice(0, 100);
   
-  return { state: { ...state, talents: updatedTalents, player: updatedPlayer, newsLog } };
+  return { state: { ...state, talents: updatedTalents, player: updatedPlayer, newsLog }, accepted: true };
 }
 
 export function fireTalent(state: GameState, talentId: string): { state: GameState; error?: string } {
@@ -356,7 +464,7 @@ export function fireTalent(state: GameState, talentId: string): { state: GameSta
     t.id === talentId ? { ...t, underContract: undefined } : t
   );
   const newsLog = [
-    { week: state.week, year: state.year, text: `${state.player.name} releases ${talent.name} from their contract.` },
+    { week: state.week, year: state.year, text: `${state.player.name} releases ${talent.name} from their contract (${talent.underContract.remainingMovies} movies remaining).` },
     ...state.newsLog
   ].slice(0, 100);
   

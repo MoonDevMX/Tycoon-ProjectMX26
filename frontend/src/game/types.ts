@@ -41,6 +41,16 @@ export interface StreamingService {
   history: { week: number; year: number; subscribers: number; revenue: number }[];
 }
 
+export interface TalentContract {
+  studioId: string;
+  remainingMovies: number;     // 1, 2, or 3 movies left
+  upfrontPaid: number;         // upfront payment in $M
+  boPercent: number;           // box office percentage (0-15%)
+  perMovieSalary: number;      // calculated per-movie rate
+  signedWeek: number;
+  signedYear: number;
+}
+
 export interface Talent {
   id: string;
   name: string;
@@ -60,7 +70,7 @@ export interface Talent {
   gender: Gender;
   colorTrait: ColorTrait;  // chemistry with other talents sharing the same color
   growthLog: number[];     // recent fame deltas (last 6)
-  underContract?: { studioId: string; remainingMovies?: number; expiresWeek?: number; expiresYear?: number; rehireBonus: number };
+  underContract?: TalentContract;
 }
 
 export interface Franchise {
