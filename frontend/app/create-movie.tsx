@@ -7,10 +7,10 @@ import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, Avatar, IconTile } from '../src/ui/components';
 import { GENRES, PLOT_ARCS, RATINGS, COLOR_HEX, dealTerms, holidayFor, computeChemistryBonus, contractTerms, negotiationAcceptance, MONTH_NAMES, monthOf, WEEKS_PER_YEAR, effectiveSkillFor } from '../src/game/data';
-import { Brand, ContractKind, DealType, Genre, MovieType, PlotArc, Rating, Role, Talent, ColorTrait } from '../src/game/types';
+import { Brand, ContractKind, DealType, Genre, MovieType, PlotArc, Rating, Role, CastRole, Talent, ColorTrait } from '../src/game/types';
 import { talentAvailability } from '../src/game/sim';
 
-type CastSlot = { role: Role; talentId?: string; dealType: DealType; contractKind: ContractKind };
+type CastSlot = { role: CastRole; talentId?: string; dealType: DealType; contractKind: ContractKind };
 type PickerKind = 'writer' | 'director' | 'cast' | 'crossover';
 type PickerState = { kind: PickerKind; idx?: number };
 
@@ -104,7 +104,7 @@ export default function CreateMovie() {
     if (kind === 'writer') return state.talents.filter(t => t.role === 'writer' && isAvailable(t));
     if (kind === 'director') return state.talents.filter(t => t.role === 'director' && isAvailable(t));
     // cast: any actor/actress role
-    return state.talents.filter(t => (t.role === 'lead_actor' || t.role === 'lead_actress' || t.role === 'support_actor' || t.role === 'support_actress') && isAvailable(t));
+    return state.talents.filter(t => (t.role === 'actor' || t.role === 'actress') && isAvailable(t));
   };
 
   const submit = () => {

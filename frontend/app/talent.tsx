@@ -62,15 +62,15 @@ const SORT_OPTS: { key: SortKey; label: string }[] = [
 
 function matchRole(t: { role: string }, key: RoleFilter): boolean {
   if (key === 'all') return true;
-  if (key === 'writer') return t.role === 'writer';
-  if (key === 'director') return t.role === 'director';
-  if (key === 'actor') return t.role === 'lead_actor' || t.role === 'support_actor';
-  if (key === 'actress') return t.role === 'lead_actress' || t.role === 'support_actress';
-  return true;
+  return t.role === key;
 }
 
 function prettyRole(r: string) {
-  return r.replace('lead_', 'Leading ').replace('support_', 'Support ').replace('actor', 'Actor').replace('actress', 'Actress').replace('writer', 'Writer').replace('director', 'Director');
+  if (r === 'writer') return 'Writer';
+  if (r === 'director') return 'Director';
+  if (r === 'actor') return 'Actor';
+  if (r === 'actress') return 'Actress';
+  return r;
 }
 
 export default function TalentScreen() {

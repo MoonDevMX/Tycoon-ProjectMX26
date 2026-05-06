@@ -1,4 +1,8 @@
 export type Role = 'writer' | 'director' | 'actor' | 'actress';
+// Cast slot designation inside a Movie. Distinct from Talent.role which is now gender-collapsed.
+// A 'lead_actor'/'support_actor' slot is filled by a Talent with role='actor';
+// a 'lead_actress'/'support_actress' slot is filled by a Talent with role='actress'.
+export type CastRole = 'lead_actor' | 'lead_actress' | 'support_actor' | 'support_actress';
 
 export type MovieType = 'Action' | 'Drama' | 'Comedy' | 'Horror' | 'Sci-Fi' | 'Romance' | 'Thriller' | 'Animation' | 'Fantasy' | 'Mystery';
 export type Genre = MovieType;
@@ -130,7 +134,7 @@ export interface Movie {
   studioId: string;
   writerId: string;
   directorId: string;
-  cast: { talentId: string; role: Role; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number; roleName?: string; roleDescription?: string }[];
+  cast: { talentId: string; role: CastRole; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number; roleName?: string; roleDescription?: string }[];
   budget: number;
   marketingBudget: number;
   weeksToRelease: number;
