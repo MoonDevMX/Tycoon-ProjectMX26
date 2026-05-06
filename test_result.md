@@ -101,3 +101,139 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: |
+  Moon Cinema Tycoon — Iteration 4 ("Foundation Expansion"). Pre-existing V3 codebase
+  upgraded to lift the world's scale and lay the social plumbing that streaming/IP-trade
+  later snap into. Scope locked with user as option (a) of the proposed plan.
+  Out-of-scope (deferred): streaming services, cinemas/distribution, marketing channels page,
+  regional festivals, merchandising, external IP licensing, AI-to-AI trade deals.
+
+frontend:
+  - task: "15 studios world (player + 14 rivals)"
+    implemented: true
+    working: "NA"
+    file: "src/game/sim.ts, src/game/data.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "newGame now spawns 14 rivals from RIVAL_NAMES (was 5). STUDIO_LOGOS expanded to 15 distinct entries to give each studio a unique logo. Player picks one logo; rival assignment skips it."
+
+  - task: "Color set fix (gold → yellow) with backward compatible save migration"
+    implemented: true
+    working: "NA"
+    file: "src/game/types.ts, src/game/data.ts, src/game/state.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "ColorTrait yellow replaces gold. STORAGE_KEY bumped to v4; migrate() rewrites legacy 'gold' colorTrait + audience preferredColor → 'yellow' on load. COLOR_HEX keeps a 'gold' alias for safety."
+
+  - task: "~600-talent balanced pool (≥100 per color) with gender + age cohorts + filters"
+    implemented: true
+    working: "NA"
+    file: "src/game/data.ts, src/game/sim.ts, app/talent.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "generateBalancedTalentPool() emits 17 per role × 6 roles × 6 colors ≈ 612 talents balanced across young/mid/veteran age cohorts. genTalent now writes a Gender field. talent.tsx rewritten with a filter strip (role, gender, color, age band, star band, name search) plus sort (skill/fame/salary/age) and a count badge."
+
+  - task: "Yearly pool top-up keeps ≥100 active per color"
+    implemented: true
+    working: "NA"
+    file: "src/game/sim.ts"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Annual refresh now computes the active deficit per color and tops up to 100, plus injects 1 young + 1 mid per role for fresh-blood feel."
+
+  - task: "Unified studio detail page (player + every rival)"
+    implemented: true
+    working: "NA"
+    file: "app/studio/[id].tsx, app/studio-stats.tsx, app/rivals.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "New /studio/[id] page renders header (logo, name, ★, reputation), career stats, relationship pill+meter (when not the player), allies & rivals lists (when player), franchises owned, and chronology. Old /studio-stats redirects to /studio/[player.id]. Rivals screen now links to studio detail and shows a relationship pill on each card."
+
+  - task: "Pairwise studio relationship system (Friendship/Neutralship/Rivalship)"
+    implemented: true
+    working: "NA"
+    file: "src/game/types.ts, src/game/data.ts, src/game/sim.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "GameState.relationships maps relKey(idA,idB)→score in [-100,100]. Initialized at randInt(-12,12) per pair. Crossover releases nudge releasing studio↔franchise owner: +8 critic≥80, +5 ≥65, +2 ≥50, -3 below. relLabel() returns Friendship/Neutralship/Rivalship + descriptor color."
+
+  - task: "Global Movie Database — search & sort across all studios"
+    implemented: true
+    working: "NA"
+    file: "app/movies.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Movies screen rewritten. Scope chip (My Studio / All Studios), filters: status, brand, genre, studio (when scope=all). Sort: BO ↓ / Newest / Critic ↓ / Title A-Z. Free-text search matches title, franchise name, writer, director, and any cast member name."
+
+backend:
+  - task: "(unchanged) FastAPI + Mongo template — no backend changes this iteration"
+    implemented: true
+    working: true
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: "Game state lives entirely client-side in AsyncStorage; backend kept identical to V3."
+
+metadata:
+  created_by: "main_agent"
+  version: "4.0"
+  test_sequence: 1
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "15 studios world (player + 14 rivals)"
+    - "Color set fix (gold → yellow) with backward compatible save migration"
+    - "~600-talent balanced pool (≥100 per color) with gender + age cohorts + filters"
+    - "Unified studio detail page (player + every rival)"
+    - "Pairwise studio relationship system (Friendship/Neutralship/Rivalship)"
+    - "Global Movie Database — search & sort across all studios"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Iteration 4 ("Foundation Expansion") landed. World scale lifted from 5→15 studios,
+      talent pool from ~120→~600 with proper color/role/gender/age balance, and the
+      relationship plumbing (Friendship/Neutralship/Rivalship) is in place and reacting
+      to crossover releases. Studio detail is now a single shared page reachable from
+      both the player and any rival. Movies became a true global database with rich
+      filters, search and sort. Color naming spec-compliant (yellow). All edits are
+      backwards-compatible with v3 saves through migrate(). Out-of-scope features
+      (streaming, cinemas, festivals, marketing channels, merch, IP licensing,
+      AI-to-AI trade) are deferred to subsequent iterations as agreed.

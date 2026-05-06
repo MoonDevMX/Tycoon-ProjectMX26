@@ -1,6 +1,15 @@
-# Tinseltown Tycoon — PRD
+# Moon Cinema Tycoon — PRD
 
-## Iteration 3 Updates (Latest)
+## Iteration 4 Updates (Latest — "Foundation Expansion")
+- **15 studios industry-wide**: player + 14 named rivals. STUDIO_LOGOS expanded to 15 distinct entries; rival assignment skips the player's chosen logo.
+- **Color spec compliance**: `gold` → `yellow`. ColorTrait set is now Red/Blue/Yellow/Purple/Green/Orange. Save migration translates legacy `gold` saves on load (STORAGE_KEY bumped to v4).
+- **Balanced 600-talent pool**: 17 per role × 6 roles × 6 colors ≈ 612 talents. Age cohorts (30% young 22-32 / 50% mid 33-55 / 20% veteran 56-72), gender field on every talent, color quotas guarantee ≥100 per color. Yearly refresh tops up any color deficit and seeds 1 young + 1 mid per role.
+- **Talent filters & sort**: filter strip on /talent (role: All/Writers/Directors/Leading/Supporting · gender: Any/Male/Female · color: Any+6 · age band · star power band · name search) plus sort chips (Skill ↓ / Fame ↓ / Salary ↓ / Age ↑) and a `shown / total` count badge.
+- **Unified Studio detail page** at `/studio/[id]`: works for player AND every rival. Header (logo, name, ★, reputation), career stats, relationship pill+meter (vs. player), allies & rivals shortlists (player view), franchises owned, full chronology. Old `/studio-stats` redirects here.
+- **Pairwise relationship system**: `GameState.relationships` map (key `relKey(idA,idB)`, score in [-100, +100]). `relLabel()` returns Friendship (≥+25) / Neutralship (-24..+24) / Rivalship (≤-25). Crossover releases nudge releasing studio ↔ franchise owner: +8 if critic≥80, +5 ≥65, +2 ≥50, -3 below.
+- **Global Movie Database**: scope chip (My Studio / All Studios), filters (status, brand, genre, studio when scope=all), sort (Box Office ↓ / Newest / Critic ↓ / Title A-Z), and free-text search across title, franchise, writer, director and any cast member's name.
+
+## Iteration 3 Updates
 - **Color = TALENT CHEMISTRY** (not audience-tied). Color trait now scores pairwise matches across writer + director + cast — same color = chemistry bonus, up to +40% opening BO. Audience demographics still stored for future evolution but no longer drive the bonus.
 - **All 4 brand types switchable**: brand selector chip row on /create-movie (Sequel / Prequel / Spinoff / Crossover) when a franchise is preset. Plus existing entry points: franchise screen has 4 buttons; movie detail Create Sequel; rivals screen License Crossover.
 - **Procedural portraits**: Talents now have hairStyle (short/long/curly/wavy/buzz/bun/bald) + facialHair (none/mustache/goatee/beard/stubble) randomized at generation. Avatar component renders all variants offline.

@@ -160,7 +160,7 @@ export default function Dashboard() {
           />
           <GreyButton
             label="Rival Studios"
-            sublabel="Crossovers & licenses"
+            sublabel={`${state.rivals.length} studios industry-wide`}
             onPress={() => router.push('/rivals')}
             style={{ flex: 1 }}
             icon="domain"

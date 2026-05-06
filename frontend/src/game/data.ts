@@ -1,4 +1,4 @@
-import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait, HairStyle, FacialHair, ContractKind, Talent, DealType } from './types';
+import { Genre, MovieType, PlotArc, Rating, Role, ColorTrait, HairStyle, FacialHair, ContractKind, Talent, DealType, Gender, Relationship } from './types';
 
 export const GENRES: Genre[] = ['Action', 'Drama', 'Comedy', 'Horror', 'Sci-Fi', 'Romance', 'Thriller', 'Animation', 'Fantasy', 'Mystery'];
 export const TYPES: MovieType[] = GENRES;
@@ -56,14 +56,19 @@ export function nextHolidays(week: number, year: number, count = 3): { h: Holida
 }
 
 // Audience colors — population segments aligned with color traits
-export const COLORS: ColorTrait[] = ['red', 'blue', 'gold', 'purple', 'green', 'orange'];
-export const COLOR_HEX: Record<ColorTrait, string> = {
-  red: '#E74C3C', blue: '#3498DB', gold: '#F1C40F', purple: '#9B59B6', green: '#2ECC71', orange: '#E67E22',
+export const COLORS: ColorTrait[] = ['red', 'blue', 'yellow', 'purple', 'green', 'orange'];
+export const COLOR_HEX: Record<string, string> = {
+  red: '#E74C3C', blue: '#3498DB', yellow: '#F1C40F', purple: '#9B59B6', green: '#2ECC71', orange: '#E67E22',
+  // Legacy alias — old saves may still carry 'gold'
+  gold: '#F1C40F',
+};
+export const COLOR_LABEL: Record<string, string> = {
+  red: 'Red', blue: 'Blue', yellow: 'Yellow', purple: 'Purple', green: 'Green', orange: 'Orange',
 };
 // Genre → preferred color mapping (audience resonance)
 export const GENRE_COLOR_AFFINITY: Record<Genre, ColorTrait> = {
-  Action: 'red', Drama: 'purple', Comedy: 'gold', Horror: 'purple', 'Sci-Fi': 'blue',
-  Romance: 'red', Thriller: 'blue', Animation: 'gold', Fantasy: 'green', Mystery: 'blue',
+  Action: 'red', Drama: 'purple', Comedy: 'yellow', Horror: 'purple', 'Sci-Fi': 'blue',
+  Romance: 'red', Thriller: 'blue', Animation: 'yellow', Fantasy: 'green', Mystery: 'blue',
 };
 
 // Iconography by genre
@@ -92,7 +97,8 @@ export function arcGenreFit(arc: PlotArc, genre: Genre): number {
   return ideals[arc].includes(genre) ? 1.18 : 0.9;
 }
 
-const FIRST_NAMES = ['Arthur', 'Misha', 'Caitlin', 'Jude', 'Doutzen', 'Leila', 'Al', 'Jaz', 'Jodie', 'Maxime', 'Sienna', 'Aria', 'Kai', 'Reza', 'Yara', 'Dax', 'Nico', 'Ines', 'Eli', 'Soraya', 'Theo', 'Mira', 'Otis', 'Lyra', 'Quinn', 'Saoirse', 'Cillian', 'Zendaya', 'Florence', 'Idris', 'Naomi', 'Harlan', 'Pedro', 'Greta', 'Anya', 'Timothee', 'Hunter', 'Ruth', 'Cole', 'Beatrix', 'Aaliyah', 'Bodhi', 'Elio', 'Juno', 'Marlowe', 'Tariq', 'Vesper', 'Wren'];
+const FIRST_NAMES_M = ['Arthur', 'Jude', 'Al', 'Kai', 'Reza', 'Dax', 'Nico', 'Eli', 'Theo', 'Otis', 'Quinn', 'Cillian', 'Idris', 'Harlan', 'Pedro', 'Timothee', 'Hunter', 'Cole', 'Bodhi', 'Elio', 'Tariq', 'Marcus', 'Ezra', 'Felix', 'Hugo', 'Jasper', 'Liam', 'Mateo', 'Owen', 'Rafael', 'Soren', 'Wesley', 'Xander', 'Yuri', 'Zane', 'Diego', 'Caleb', 'Dante', 'Finn', 'Gabriel'];
+const FIRST_NAMES_F = ['Misha', 'Caitlin', 'Doutzen', 'Leila', 'Jaz', 'Jodie', 'Maxime', 'Sienna', 'Aria', 'Yara', 'Ines', 'Soraya', 'Mira', 'Lyra', 'Saoirse', 'Zendaya', 'Florence', 'Naomi', 'Greta', 'Anya', 'Ruth', 'Beatrix', 'Aaliyah', 'Juno', 'Marlowe', 'Vesper', 'Wren', 'Astrid', 'Camille', 'Delphine', 'Elara', 'Freya', 'Gemma', 'Hazel', 'Indira', 'Jana', 'Kira', 'Luna', 'Maya', 'Nadia', 'Olive', 'Priya', 'Rosa', 'Selene', 'Talia', 'Uma', 'Vera', 'Willa', 'Xiomara', 'Zara'];
 const LAST_NAMES = ['Baquero', 'Farahani', 'Ratajkowski', 'Jordan', 'Exarchopoulos', 'McDonald', 'Hartnett', 'Henrie', 'Katarina', 'Voss', 'Aldridge', 'Castellanos', 'Park', 'Okonkwo', 'Vance', 'Bellamy', 'Cruz', 'Sato', 'Marchetti', 'Kowalski', 'Lindgren', 'Halverson', 'Thorne', 'Beckett', 'Dubois', 'Ozawa', 'Falk', 'Reyes', 'Chen', 'Ahmadi', 'Singh', 'Petrov', 'Larsen', 'Mendoza', 'Volkov', 'Nakamura', 'Adeyemi', 'Bianchi', 'Caspian', 'Devereux', 'Eklund', 'Forsythe'];
 // Procedural portraits — pools mimicking Box Office Sim
 export const HAIR_STYLES: HairStyle[] = ['short', 'long', 'curly', 'wavy', 'buzz', 'bun', 'bald'];
@@ -106,24 +112,40 @@ export function randInt(min: number, max: number, rng: () => number = Math.rando
 let _idCounter = 1;
 export function uid(prefix = ''): string { _idCounter += 1; return `${prefix}${Date.now().toString(36)}_${_idCounter}_${Math.floor(Math.random() * 1e6).toString(36)}`; }
 
-export function genName(): string { return `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`; }
+export function genName(gender?: Gender): string {
+  const first = gender === 'female'
+    ? pick(FIRST_NAMES_F)
+    : gender === 'male'
+      ? pick(FIRST_NAMES_M)
+      : pick(Math.random() < 0.5 ? FIRST_NAMES_M : FIRST_NAMES_F);
+  return `${first} ${pick(LAST_NAMES)}`;
+}
 
-export function genTalent(role: Role, opts: { skillMin?: number; skillMax?: number; ageMin?: number; ageMax?: number } = {}) {
+export function genTalent(role: Role, opts: { skillMin?: number; skillMax?: number; ageMin?: number; ageMax?: number; gender?: Gender; color?: ColorTrait } = {}) {
   const skill = randInt(opts.skillMin ?? 55, opts.skillMax ?? 92);
   const fame = randInt(10, 80);
   const base = role === 'writer' ? 4 : role === 'director' ? 7 : 6;
   const salary = +(base + (skill - 55) * 0.18 + (fame - 10) * 0.12 + Math.random() * 4).toFixed(2);
   const age = randInt(opts.ageMin ?? 24, opts.ageMax ?? 58);
-  // Crew rarely have visible facial hair animations; actors get full pool
-  const isCrew = role === 'writer' || role === 'director';
-  const facialHair: FacialHair = (Math.random() < 0.35 && !role.includes('actress')) ? pick(FACIAL_HAIR.filter(f => f !== 'none')) : 'none';
+  // Gender: actor=male, actress=female; writer/director = override or 50/50
+  let gender: Gender;
+  if (opts.gender) gender = opts.gender;
+  else if (role === 'lead_actor' || role === 'support_actor') gender = 'male';
+  else if (role === 'lead_actress' || role === 'support_actress') gender = 'female';
+  else gender = Math.random() < 0.5 ? 'male' : 'female';
+  // Facial hair only for males with a chance
+  const facialHair: FacialHair = (gender === 'male' && Math.random() < 0.4)
+    ? pick(FACIAL_HAIR.filter(f => f !== 'none'))
+    : 'none';
+  const colorTrait: ColorTrait = opts.color || (pick(COLORS) as ColorTrait);
   return {
-    id: uid('t_'), name: genName(), role, skill, fame, salary,
+    id: uid('t_'), name: genName(gender), role, skill, fame, salary,
     movies: 0, reviewAvg: 0, totalBO: 0,
     avatarColor: pick(SKIN), hairColor: pick(HAIR),
     hairStyle: pick(HAIR_STYLES), facialHair,
     age, retired: false,
-    colorTrait: pick(COLORS) as ColorTrait,
+    gender,
+    colorTrait,
     growthLog: [] as number[],
   };
 }
@@ -209,9 +231,43 @@ export const STUDIO_LOGOS = [
   { bg: '#0F3A66', icon: 'compass' },
   { bg: '#7A2E0F', icon: 'sword-cross' },
   { bg: '#2E5F8C', icon: 'lightning-bolt' },
+  { bg: '#3A1B7A', icon: 'crown' },
+  { bg: '#1B5A3A', icon: 'leaf-maple' },
+  { bg: '#7A4F1B', icon: 'feather' },
+  { bg: '#5A1B2C', icon: 'castle' },
+  { bg: '#2C4F5A', icon: 'anchor' },
+  { bg: '#5A5A1B', icon: 'diamond-stone' },
+  { bg: '#1B5A5A', icon: 'flash' },
 ];
 
-export const RIVAL_NAMES = ['Apex Studios', 'Citadel Pictures', 'Halcyon Films', 'Vermillion Studios', 'Northstar Pictures', 'Obsidian Films', 'Solstice Studios', 'Meridian Pictures'];
+export const RIVAL_NAMES = [
+  'Apex Studios', 'Citadel Pictures', 'Halcyon Films', 'Vermillion Studios',
+  'Northstar Pictures', 'Obsidian Films', 'Solstice Studios', 'Meridian Pictures',
+  'Atlas Cinema', 'Orion Films', 'Zenith Studios', 'Empire Pictures',
+  'Pinnacle Films', 'Cosmos Studios',
+];
+
+// ---------------- RELATIONSHIPS ----------------
+// Pairwise studio relationship score, key = sorted ids joined.
+// -100 = bitter rivals, 0 = neutral, +100 = close allies
+export function relKey(a: string, b: string): string {
+  return a < b ? `${a}__${b}` : `${b}__${a}`;
+}
+export function getRel(rels: Record<string, number> | undefined, a: string, b: string): number {
+  if (!rels) return 0;
+  return rels[relKey(a, b)] ?? 0;
+}
+export function relLabel(score: number): { label: Relationship; color: string; descriptor: string } {
+  if (score >= 25) return { label: 'friend', color: '#2ECC71', descriptor: 'Friendship' };
+  if (score <= -25) return { label: 'rival', color: '#E74C3C', descriptor: 'Rivalship' };
+  return { label: 'neutral', color: '#F1C40F', descriptor: 'Neutralship' };
+}
+export function nudgeRelInPlace(rels: Record<string, number>, a: string, b: string, delta: number): number {
+  const k = relKey(a, b);
+  const next = Math.max(-100, Math.min(100, (rels[k] ?? 0) + delta));
+  rels[k] = next;
+  return next;
+}
 
 // Reviews — procedural 5-star + 6 sources (3 audience + 3 critic)
 const AUDIENCE_SOURCES = ['CineCrowd', 'PopcornVote', 'StreamWatch'];

@@ -1,5 +1,47 @@
-import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType } from './types';
-import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS } from './data';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role } from './types';
+import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace } from './data';
+
+// Per-color, per-role talent counts (yields ~100 per color, ~600 total)
+const ROLE_COUNTS_PER_COLOR: Record<Role, number> = {
+  writer: 16,
+  director: 16,
+  lead_actor: 17,
+  lead_actress: 17,
+  support_actor: 17,
+  support_actress: 17,
+};
+
+function generateBalancedTalentPool(): Talent[] {
+  const pool: Talent[] = [];
+  COLORS.forEach(color => {
+    (Object.keys(ROLE_COUNTS_PER_COLOR) as Role[]).forEach(role => {
+      const n = ROLE_COUNTS_PER_COLOR[role];
+      for (let i = 0; i < n; i++) {
+        // Age cohorts: 30% young (22-32), 50% mid (33-55), 20% veteran (56-72)
+        const r = Math.random();
+        let ageMin: number, ageMax: number;
+        if (r < 0.3) { ageMin = 22; ageMax = 32; }
+        else if (r < 0.8) { ageMin = 33; ageMax = 55; }
+        else { ageMin = 56; ageMax = 72; }
+        // Skill skews by age (veterans tend to be more skilled, top stars exist at all ages)
+        const baseSkill = ageMax > 55 ? 65 : ageMax > 32 ? 58 : 52;
+        pool.push(genTalent(role, { ageMin, ageMax, color, skillMin: baseSkill, skillMax: 95 }) as Talent);
+      }
+    });
+  });
+  return pool;
+}
+
+function buildInitialRelationships(allStudioIds: string[]): Record<string, number> {
+  const rels: Record<string, number> = {};
+  for (let i = 0; i < allStudioIds.length; i++) {
+    for (let j = i + 1; j < allStudioIds.length; j++) {
+      // Start near neutral with light spread
+      rels[relKey(allStudioIds[i], allStudioIds[j])] = randInt(-12, 12);
+    }
+  }
+  return rels;
+}
 
 export function newGame(playerName: string, logoIdx: number): GameState {
   const player: Studio = {
@@ -10,8 +52,13 @@ export function newGame(playerName: string, logoIdx: number): GameState {
     cash: 0.5, totalBO: 0, releases: 0, awards: 0, rating: 1, isPlayer: true,
   };
 
-  const rivals: Studio[] = RIVAL_NAMES.slice(0, 5).map((n, i) => {
-    const logo = STUDIO_LOGOS[(i + 1) % STUDIO_LOGOS.length];
+  // 14 distinct AI studios → 15 total with the player.
+  const rivals: Studio[] = RIVAL_NAMES.slice(0, 14).map((n, i) => {
+    // Skip whichever logo the player picked when assigning rival logos so it stays distinctive.
+    const playerLogo = logoIdx % STUDIO_LOGOS.length;
+    let li = (i + 1) % STUDIO_LOGOS.length;
+    if (li === playerLogo) li = (li + 1) % STUDIO_LOGOS.length;
+    const logo = STUDIO_LOGOS[li];
     return {
       id: uid('s_'), name: n, logoBg: logo.bg, logoIcon: logo.icon,
       cash: randInt(50, 300), totalBO: randInt(80, 400),
@@ -20,17 +67,12 @@ export function newGame(playerName: string, logoIdx: number): GameState {
     };
   });
 
-  const talents: Talent[] = [];
-  for (let i = 0; i < 18; i++) talents.push(genTalent('writer'));
-  for (let i = 0; i < 18; i++) talents.push(genTalent('director'));
-  for (let i = 0; i < 24; i++) talents.push(genTalent('lead_actor'));
-  for (let i = 0; i < 24; i++) talents.push(genTalent('lead_actress'));
-  for (let i = 0; i < 18; i++) talents.push(genTalent('support_actor'));
-  for (let i = 0; i < 18; i++) talents.push(genTalent('support_actress'));
+  // Balanced talent pool: ~100 per color, ~600 total, mix of ages and genders.
+  const talents: Talent[] = generateBalancedTalentPool();
 
   const franchises: Franchise[] = [];
   rivals.forEach(r => {
-    const n = randInt(2, 3);
+    const n = randInt(2, 4);
     for (let i = 0; i < n; i++) {
       const g = pick(GENRES);
       franchises.push({
@@ -45,16 +87,19 @@ export function newGame(playerName: string, logoIdx: number): GameState {
   // Audience segments — population demographics with color preferences
   const audience: AudienceSegment[] = [
     { label: 'Male 18-35',   share: 0.22, preferredColor: 'red',    preferredGenres: ['Action', 'Sci-Fi', 'Thriller'] },
-    { label: 'Female 18-35', share: 0.22, preferredColor: 'gold',   preferredGenres: ['Romance', 'Drama', 'Comedy'] },
+    { label: 'Female 18-35', share: 0.22, preferredColor: 'yellow', preferredGenres: ['Romance', 'Drama', 'Comedy'] },
     { label: 'Male 36-55',   share: 0.18, preferredColor: 'blue',   preferredGenres: ['Thriller', 'Drama', 'Mystery'] },
     { label: 'Female 36-55', share: 0.18, preferredColor: 'purple', preferredGenres: ['Drama', 'Mystery', 'Fantasy'] },
     { label: 'Family',       share: 0.20, preferredColor: 'green',  preferredGenres: ['Animation', 'Fantasy', 'Comedy'] },
   ];
 
+  const allStudioIds = [player.id, ...rivals.map(r => r.id)];
+  const relationships = buildInitialRelationships(allStudioIds);
+
   return {
     initialized: true, week: 1, year: 1, player, rivals,
-    movies: [], talents, franchises, audience,
-    newsLog: [{ week: 1, year: 1, text: `${player.name} opens its doors. The lights are on.` }],
+    movies: [], talents, franchises, audience, relationships,
+    newsLog: [{ week: 1, year: 1, text: `${player.name} opens its doors. The lights are on across 15 studios industry-wide.` }],
   };
 }
 
@@ -244,6 +289,7 @@ export function simulateWeek(state: GameState): GameState {
   let player = { ...state.player };
   let franchises = state.franchises.map(f => ({ ...f }));
   let talents = state.talents.map(t => ({ ...t, growthLog: [...t.growthLog] }));
+  const relationships: Record<string, number> = { ...(state.relationships || {}) };
 
   const holiday = holidayFor(newWeek);
 
@@ -291,6 +337,11 @@ export function simulateWeek(state: GameState): GameState {
           m.crossoverFranchiseIds.forEach(fid => {
             const cf = franchises.find(f => f.id === fid);
             if (cf) franchiseMult += (cf.popularity / 100) * 0.35;
+            // Relationship event — releasing studio collaborates with the franchise's owner
+            if (cf && cf.studioId !== m.studioId) {
+              const delta = m.criticScore >= 80 ? 8 : m.criticScore >= 65 ? 5 : m.criticScore >= 50 ? 2 : -3;
+              nudgeRelInPlace(relationships, m.studioId, cf.studioId, delta);
+            }
           });
         }
         // Holiday bonus
@@ -398,14 +449,33 @@ export function simulateWeek(state: GameState): GameState {
     );
   }
 
-  // Annual talent pool refresh (week 1 of new year): inject 1 fresh talent per role
+  // Annual talent pool refresh (week 1 of new year): top up each color back to ~100 active talents,
+  // and add a guaranteed mix of young/mid/veteran new faces across all roles.
   if (newWeek === 1 && state.year !== newYear) {
     const roles: Talent['role'][] = ['writer', 'director', 'lead_actor', 'lead_actress', 'support_actor', 'support_actress'];
+    // Top up per color
+    let added = 0;
+    COLORS.forEach(color => {
+      const active = talents.filter(t => !t.retired && t.colorTrait === color).length;
+      const deficit = 100 - active;
+      if (deficit > 0) {
+        for (let i = 0; i < deficit; i++) {
+          const role = pick(roles);
+          const r = Math.random();
+          const ageMin = r < 0.5 ? 22 : r < 0.85 ? 30 : 45;
+          const ageMax = r < 0.5 ? 30 : r < 0.85 ? 45 : 60;
+          talents.push(genTalent(role, { ageMin, ageMax, color }) as Talent);
+          added++;
+        }
+      }
+    });
+    // Always add 1 prime young + 1 mid per role for fresh-blood feel
     roles.forEach(r => {
       talents.push(genTalent(r, { ageMin: 22, ageMax: 30 }) as Talent);
       talents.push(genTalent(r, { ageMin: 35, ageMax: 50 }) as Talent);
+      added += 2;
     });
-    news.push({ week: newWeek, year: newYear, text: `New season: ${roles.length * 2} new faces emerge across the industry.` });
+    news.push({ week: newWeek, year: newYear, text: `New season: ${added} fresh names enter the industry across all colors.` });
   }
 
   // Aging & retirement (1 week of aging per simulated week)
@@ -423,7 +493,7 @@ export function simulateWeek(state: GameState): GameState {
   player.rating = stars;
 
   return {
-    ...state, week: newWeek, year: newYear, player, movies, talents, franchises,
+    ...state, week: newWeek, year: newYear, player, movies, talents, franchises, relationships,
     newsLog: [...news, ...state.newsLog].slice(0, 100),
   };
 }

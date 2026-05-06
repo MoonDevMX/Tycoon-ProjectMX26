@@ -1,9 +1,33 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { GameState } from './types';
+import { GameState, Talent, Gender } from './types';
 import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov } from './sim';
 
-const STORAGE_KEY = 'mooncinema_save_v3';
+const STORAGE_KEY = 'mooncinema_save_v4';
+const LEGACY_KEYS = ['mooncinema_save_v3'];
+
+// Migrate older saves: rename gold→yellow, add gender/relationships if missing.
+function migrate(raw: any): GameState {
+  const s = raw as GameState;
+  // Talents: gold→yellow + gender backfill
+  if (Array.isArray(s.talents)) {
+    s.talents = s.talents.map((t: any) => {
+      const ct = t.colorTrait === 'gold' ? 'yellow' : t.colorTrait;
+      let gender: Gender = t.gender;
+      if (!gender) {
+        if (t.role === 'lead_actor' || t.role === 'support_actor') gender = 'male';
+        else if (t.role === 'lead_actress' || t.role === 'support_actress') gender = 'female';
+        else gender = Math.random() < 0.5 ? 'male' : 'female';
+      }
+      return { ...t, colorTrait: ct, gender };
+    }) as Talent[];
+  }
+  if (Array.isArray((s as any).audience)) {
+    (s as any).audience = (s as any).audience.map((a: any) => ({ ...a, preferredColor: a.preferredColor === 'gold' ? 'yellow' : a.preferredColor }));
+  }
+  if (!s.relationships) s.relationships = {};
+  return s;
+}
 
 type Ctx = {
   state: GameState | null;
@@ -26,9 +50,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        let raw = await AsyncStorage.getItem(STORAGE_KEY);
+        // If v4 missing, attempt to migrate from a legacy save
+        if (!raw) {
+          for (const k of LEGACY_KEYS) {
+            const legacy = await AsyncStorage.getItem(k);
+            if (legacy) {
+              try {
+                const migrated = migrate(JSON.parse(legacy));
+                await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+                raw = JSON.stringify(migrated);
+                break;
+              } catch { /* ignore bad legacy */ }
+            }
+          }
+        }
         if (raw) {
-          setStateInner(JSON.parse(raw));
+          setStateInner(migrate(JSON.parse(raw)));
         }
       } catch (e) {
         console.warn('load failed', e);

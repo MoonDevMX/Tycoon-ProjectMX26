@@ -6,7 +6,9 @@ export type PlotArc = 'Man in a Hole' | 'Rags to Riches' | 'Icarus' | 'Cinderell
 export type Rating = 'G' | 'PG' | 'PG-13' | 'R';
 export type Brand = 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover';
 export type MovieStatus = 'production' | 'released';
-export type ColorTrait = 'red' | 'blue' | 'gold' | 'purple' | 'green' | 'orange';
+export type ColorTrait = 'red' | 'blue' | 'yellow' | 'purple' | 'green' | 'orange';
+export type Gender = 'male' | 'female';
+export type Relationship = 'rival' | 'neutral' | 'friend';
 export type DealType = 'actor_favored' | 'middle' | 'studio_favored';
 export type ContractKind = 'single' | 'pack3' | 'hold5y';
 export type HairStyle = 'short' | 'long' | 'curly' | 'wavy' | 'buzz' | 'bun' | 'bald';
@@ -28,6 +30,7 @@ export interface Talent {
   facialHair: FacialHair;
   age: number;             // 22-78
   retired: boolean;
+  gender: Gender;
   colorTrait: ColorTrait;  // chemistry with other talents sharing the same color
   growthLog: number[];     // recent fame deltas (last 6)
   underContract?: { studioId: string; remainingMovies?: number; expiresWeek?: number; expiresYear?: number; rehireBonus: number };
@@ -111,4 +114,6 @@ export interface GameState {
   franchises: Franchise[];
   audience: AudienceSegment[];
   newsLog: { week: number; year: number; text: string }[];
+  // Pairwise studio relationship score, key = relKey(idA, idB), -100 (rival) .. +100 (friend)
+  relationships: Record<string, number>;
 }
