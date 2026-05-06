@@ -28,8 +28,9 @@ export default function Awards() {
   const { state } = useGame();
   if (!state) return null;
 
-  const showYear = state.week >= 46 ? state.year : state.year - 1;
+  const showYear = state.year;
   const [activeYear, setActiveYear] = useState<number>(showYear);
+  // All years that have any awards or current year
   const allYears = Array.from(new Set([...(state.awardsLog || []).map(c => c.year), state.year])).sort((a, b) => b - a);
 
   // For current year (if before week 46), compute live nominees from current eligible movies
@@ -37,7 +38,7 @@ export default function Awards() {
     if (activeYear !== state.year || state.week >= 46) return null;
     const def = POOL_DEFS.find(p => p.key === poolKey)!;
     const eligible = state.movies.filter(m => m.status === 'released' && m.releaseYear === state.year && def.filter(m));
-    if (!eligible.length) return null;
+    // Always return a ceremony shell (even with empty categories) so all 4 award systems render
     const sortDesc = <Tx,>(arr: Tx[], score: (x: Tx) => number) => [...arr].sort((a, b) => score(b) - score(a));
     const bp = sortDesc(eligible, m => m.criticScore).slice(0, 5).map(m => ({ movieId: m.id, score: m.criticScore }));
     const dir = sortDesc(eligible, m => {
@@ -64,13 +65,22 @@ export default function Awards() {
         { key: 'best_writer' as const, label: 'Best Writer', nominees: wr, winnerIdx: -1 },
         { key: 'best_leading_actor' as const, label: 'Best Leading Performance', nominees: sortDesc(lp, p => p.score).slice(0, 5), winnerIdx: -1 },
         { key: 'best_supporting_actor' as const, label: 'Best Supporting Performance', nominees: sortDesc(sp, p => p.score).slice(0, 5), winnerIdx: -1 },
-      ] as any[]).filter(c => c.nominees.length > 0),
+      ] as any[]),
     };
   };
 
   const ceremoniesForYear = POOL_DEFS.map(def => {
     const stored = (state.awardsLog || []).find(c => c.year === activeYear && c.poolKey === def.key);
-    return { def, ceremony: stored || liveNominees(def.key) };
+    // Always render all 4 pools — fall back to empty live shell if no stored data and no current-year movies
+    let ceremony = stored || liveNominees(def.key);
+    if (!ceremony) {
+      // Past year with no stored ceremony OR no eligible movies — render empty placeholder
+      ceremony = {
+        year: activeYear, poolKey: def.key as any, poolLabel: def.label,
+        categories: [],
+      };
+    }
+    return { def, ceremony };
   });
 
   return (
@@ -88,11 +98,9 @@ export default function Awards() {
         </ScrollView>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-        {ceremoniesForYear.every(({ ceremony }) => !ceremony) ? (
-          <Text style={s.empty}>No films eligible yet for Y{activeYear}.</Text>
-        ) : null}
         {ceremoniesForYear.map(({ def, ceremony }) => {
           if (!ceremony) return null;
+          const totalNominees = ceremony.categories.reduce((a, c) => a + c.nominees.length, 0);
           return (
             <View key={def.key} style={[s.card, { borderColor: def.color }]}>
               <View style={s.cardHeader}>
@@ -100,13 +108,17 @@ export default function Awards() {
                 <Text style={[s.title, { color: def.color }]}>{def.label}</Text>
               </View>
               <Text style={s.desc}>{def.desc}</Text>
-              {ceremony.categories.map(cat => (
+              {totalNominees === 0 ? (
+                <Text style={[s.empty, { padding: 12, fontSize: 12 }]}>No eligible movies for this ceremony in Y{activeYear}.</Text>
+              ) : ceremony.categories.map(cat => (
                 <View key={cat.key} style={s.catBlock}>
                   <View style={s.catHeader}>
                     <MaterialCommunityIcons name={CATEGORY_ICON[cat.key] as any} size={16} color={def.color} />
                     <Text style={[s.catTitle, { color: def.color }]}>{cat.label}</Text>
                   </View>
-                  {cat.nominees.map((nom, idx) => {
+                  {cat.nominees.length === 0 ? (
+                    <Text style={[s.subTxt, { paddingHorizontal: 8, fontStyle: 'italic' }]}>No eligible nominees.</Text>
+                  ) : cat.nominees.map((nom, idx) => {
                     const movie = state.movies.find(m => m.id === nom.movieId);
                     if (!movie) return null;
                     const talent = nom.talentId ? state.talents.find(t => t.id === nom.talentId) : null;
