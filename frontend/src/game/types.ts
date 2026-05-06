@@ -216,4 +216,30 @@ export interface GameState {
   relationships: Record<string, number>;
   // Streaming services launched by studios in the world
   streamingServices: StreamingService[];
+  // Stored awards record per ceremony year — used by Awards page + Trends
+  awardsLog?: AwardCeremony[];
+  // Yearly genre BO totals — used by Trends page
+  genreYearlyBO?: Record<number, Partial<Record<Genre, number>>>;
+  // Yearly audience preferred genre snapshot — used by Trends page
+  audienceYearlySnapshot?: Record<number, { label: string; preferredGenres: Genre[]; preferredColor: ColorTrait }[]>;
+}
+
+export interface AwardNomination {
+  movieId: string;
+  talentId?: string; // for cast/crew categories
+  score: number;     // sort score
+}
+
+export interface AwardCategory {
+  key: 'best_picture' | 'best_director' | 'best_writer' | 'best_leading_actor' | 'best_supporting_actor';
+  label: string;
+  nominees: AwardNomination[]; // up to 5
+  winnerIdx: number;           // index 0..4
+}
+
+export interface AwardCeremony {
+  year: number;
+  poolKey: 'ricardos' | 'bigpic' | 'indie' | 'guild';
+  poolLabel: string;
+  categories: AwardCategory[];
 }

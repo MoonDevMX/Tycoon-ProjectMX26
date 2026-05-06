@@ -1,4 +1,4 @@
-import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy } from './types';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre } from './types';
 import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs, effectiveSkillFor } from './data';
 
 export const POST_PRODUCTION_COOLDOWN_WEEKS = 3;
@@ -993,26 +993,89 @@ export function simulateWeek(state: GameState): GameState {
     }
   });
 
-  // Awards season (week 46): 4 award systems — Ricardo's (all), Big Picture (≥200M budget), Independent (<200M), Creative Guild (lowest capital, BO%-financed)
+  // Awards season (week 46): 4 award systems with 5 per-category awards each
   if (newWeek === 46) {
     const yearMovies = movies.filter(mm => mm.releaseYear === newYear && mm.status === 'released');
-    const giveTop = (pool: Movie[], poolName: string, weight: number) => {
-      const top = [...pool].sort((a, b) => b.criticScore - a.criticScore).slice(0, 5);
-      top.forEach((mm, idx) => {
-        const a = idx === 0 ? Math.round(5 * weight) : idx === 1 ? Math.round(3 * weight) : idx === 2 ? 2 : 1;
-        mm.awards += a;
-        if (mm.studioId === player.id) player.awards += a;
-        if (idx === 0) news.push({ week: newWeek, year: newYear, text: `${poolName}: ${mm.title} wins Best Picture (+${a}).` });
+    const awardsLog = (state.awardsLog || []).slice();
+
+    const runCeremony = (pool: Movie[], poolKey: 'ricardos' | 'bigpic' | 'indie' | 'guild', poolLabel: string, weight: number) => {
+      if (pool.length === 0) return;
+      // Compute nominees per category by category-specific score
+      const sortDesc = <T,>(arr: T[], score: (x: T) => number) => [...arr].sort((a, b) => score(b) - score(a));
+
+      // Best Picture: top 5 by criticScore
+      const bpNoms = sortDesc(pool, m => m.criticScore).slice(0, 5)
+        .map(m => ({ movieId: m.id, score: m.criticScore }));
+
+      // Best Director: top 5 movies by (critic × director.skill)
+      const dirNoms = sortDesc(pool, m => {
+        const d = talents.find(t => t.id === m.directorId);
+        return m.criticScore * ((d?.skill || 50) / 100);
+      }).slice(0, 5).map(m => ({ movieId: m.id, talentId: m.directorId, score: m.criticScore }));
+
+      // Best Writer: top 5 movies by (critic × writer.skill)
+      const wrNoms = sortDesc(pool, m => {
+        const w = talents.find(t => t.id === m.writerId);
+        return m.criticScore * ((w?.skill || 50) / 100);
+      }).slice(0, 5).map(m => ({ movieId: m.id, talentId: m.writerId, score: m.criticScore }));
+
+      // Best Leading Actor: top 5 (movieId, leading cast talentId) by critic × talent.skill
+      type ActPair = { movieId: string; talentId: string; score: number };
+      const leadingPairs: ActPair[] = [];
+      const supportingPairs: ActPair[] = [];
+      pool.forEach(m => {
+        m.cast.forEach(c => {
+          const t = talents.find(tt => tt.id === c.talentId);
+          if (!t) return;
+          const score = m.criticScore * (t.skill / 100);
+          if (c.role === 'lead_actor' || c.role === 'lead_actress') leadingPairs.push({ movieId: m.id, talentId: c.talentId, score });
+          else supportingPairs.push({ movieId: m.id, talentId: c.talentId, score });
+        });
       });
+      const laNoms = sortDesc(leadingPairs, p => p.score).slice(0, 5);
+      const saNoms = sortDesc(supportingPairs, p => p.score).slice(0, 5);
+
+      const categories: import('./types').AwardCategory[] = ([
+        { key: 'best_picture' as const, label: 'Best Picture', nominees: bpNoms as any, winnerIdx: 0 },
+        { key: 'best_director' as const, label: 'Best Director', nominees: dirNoms as any, winnerIdx: 0 },
+        { key: 'best_writer' as const, label: 'Best Writer', nominees: wrNoms as any, winnerIdx: 0 },
+        { key: 'best_leading_actor' as const, label: 'Best Leading Performance', nominees: laNoms as any, winnerIdx: 0 },
+        { key: 'best_supporting_actor' as const, label: 'Best Supporting Performance', nominees: saNoms as any, winnerIdx: 0 },
+      ] as import('./types').AwardCategory[]).filter(c => c.nominees.length > 0);
+
+      // Apply award bonuses
+      categories.forEach(cat => {
+        if (!cat.nominees.length) return;
+        const winner: any = cat.nominees[0];
+        const winnerMovie = movies.find(mm => mm.id === winner.movieId);
+        if (!winnerMovie) return;
+        const a = Math.max(1, Math.round(2 * weight));
+        winnerMovie.awards += a;
+        if (winnerMovie.studioId === player.id) player.awards += a;
+        // Boost talent if applicable
+        if (winner.talentId) {
+          const tIdx = talents.findIndex(t => t.id === winner.talentId);
+          if (tIdx >= 0) {
+            talents[tIdx] = { ...talents[tIdx], fame: Math.min(100, talents[tIdx].fame + 5), salary: +(talents[tIdx].salary * 1.15).toFixed(2) };
+          }
+        }
+        if (cat.key === 'best_picture') {
+          news.push({ week: newWeek, year: newYear, text: `🏆 ${poolLabel}: ${winnerMovie.title} wins ${cat.label}.` });
+        } else if (winner.talentId) {
+          const t = talents.find(tt => tt.id === winner.talentId);
+          if (t) news.push({ week: newWeek, year: newYear, text: `🏆 ${poolLabel}: ${t.name} wins ${cat.label} for ${winnerMovie.title}.` });
+        }
+      });
+
+      awardsLog.push({ year: newYear, poolKey, poolLabel, categories });
     };
-    giveTop(yearMovies, "Ricardo's Awards", 1);
-    giveTop(yearMovies.filter(mm => mm.budget >= 200), 'Big Picture Awards', 1.2);
-    giveTop(yearMovies.filter(mm => mm.budget < 200), 'Independent Awards', 0.9);
-    giveTop(
-      yearMovies.filter(mm => mm.cast.some(c => c.boPercent >= 6)),
-      'Creative Guild Awards',
-      0.8,
-    );
+
+    runCeremony(yearMovies, 'ricardos', "Ricardo's Awards", 1);
+    runCeremony(yearMovies.filter(mm => mm.budget >= 200), 'bigpic', 'Big Picture Awards', 1.2);
+    runCeremony(yearMovies.filter(mm => mm.budget < 200), 'indie', 'Independent Awards', 0.9);
+    runCeremony(yearMovies.filter(mm => mm.cast.some(c => c.boPercent >= 6)), 'guild', 'Creative Guild Awards', 0.8);
+
+    (state as any).awardsLog = awardsLog; // mutable ref; persisted via return below
   }
 
   // Annual talent pool refresh (week 1 of new year): top up each color back to ~100 active talents,
@@ -1129,8 +1192,48 @@ export function simulateWeek(state: GameState): GameState {
     }
   });
 
+  // ---------- Yearly genre BO tracking (for Trends page) ----------
+  // Track genre BO of newly released movies this week
+  const genreYearlyBO: Record<number, Partial<Record<Genre, number>>> = JSON.parse(JSON.stringify(state.genreYearlyBO || {}));
+  movies.forEach(m => {
+    if (m.status === 'released' && m.releaseYear === newYear && m.releaseWeek === newWeek) {
+      if (!genreYearlyBO[newYear]) genreYearlyBO[newYear] = {};
+      genreYearlyBO[newYear][m.genre] = (genreYearlyBO[newYear][m.genre] || 0) + m.boxOffice * 1000; // in $M
+    }
+  });
+
+  // ---------- Audience evolution + yearly snapshot (week 1 of new year) ----------
+  let audience = state.audience;
+  const audienceYearlySnapshot: Record<number, { label: string; preferredGenres: Genre[]; preferredColor: ColorTrait }[]> = JSON.parse(JSON.stringify(state.audienceYearlySnapshot || {}));
+  if (newWeek === 1 && state.year !== newYear) {
+    // Snapshot last year's audience first
+    audienceYearlySnapshot[state.year] = state.audience.map(a => ({ label: a.label, preferredGenres: [...a.preferredGenres], preferredColor: a.preferredColor }));
+    // Compute top 3 genres of last year by BO
+    const lastYearBO = state.genreYearlyBO?.[state.year] || {};
+    const topGenres = Object.entries(lastYearBO).sort((a, b) => (b[1] || 0) - (a[1] || 0)).slice(0, 3).map(([g]) => g as Genre);
+    if (topGenres.length) {
+      // Each segment shifts: 60% chance to swap weakest preferred genre for a top hit-genre (if not already in their prefs)
+      audience = state.audience.map(seg => {
+        if (Math.random() < 0.6) {
+          const candidate = topGenres.find(g => !seg.preferredGenres.includes(g));
+          if (candidate && seg.preferredGenres.length > 0) {
+            const newPrefs = [...seg.preferredGenres];
+            newPrefs[newPrefs.length - 1] = candidate; // replace last
+            return { ...seg, preferredGenres: newPrefs };
+          }
+        }
+        return seg;
+      });
+      news.push({ week: newWeek, year: newYear, text: `📊 Audience trends shift: ${topGenres.join(', ')} dominated last year — preferences evolving.` });
+    }
+  }
+
   return {
     ...state, week: newWeek, year: newYear, player, movies, talents, franchises, relationships, streamingServices,
+    audience,
+    awardsLog: (state as any).awardsLog || state.awardsLog,
+    genreYearlyBO,
+    audienceYearlySnapshot,
     newsLog: [...news, ...state.newsLog].slice(0, 100),
   };
 }

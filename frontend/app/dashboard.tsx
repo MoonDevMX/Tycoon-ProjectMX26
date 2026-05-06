@@ -178,6 +178,14 @@ export default function Dashboard() {
         </View>
         <View style={s.row2}>
           <GreyButton
+            label="Audience & Trends"
+            sublabel="Genre BO history · Demographics"
+            onPress={() => router.push('/trends')}
+            icon="chart-line-variant"
+            iconColor={T.magenta}
+            testID="trends-btn"
+          />
+          <GreyButton
             label="Awards"
             sublabel="4 award systems"
             onPress={() => router.push('/awards')}

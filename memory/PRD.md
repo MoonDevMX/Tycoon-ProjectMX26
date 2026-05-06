@@ -4,64 +4,73 @@
 Continuation of `MoonDevMX/Tycoon-ProjectMX26` (branch **v9**) — React Native / Expo phone app.
 
 ## Architecture
-- Expo Router · TypeScript strict · AsyncStorage save (`mooncinema_save_v5`)
+- Expo Router · TypeScript strict (0 errors) · AsyncStorage save (`mooncinema_save_v5`)
 - Game logic in `/app/frontend/src/game/{types,data,sim,state,draft}.ts(x)`
 - `MovieDraftProvider` wraps app for cross-screen movie creation state
 - Web preview via Metro on port 3000
 
 ## Sessions
 
-### Session 1 (May 2026): Role-system migration
-- Talent.role collapsed to `writer | director | actor | actress`
-- New `CastRole` for movie cast slots (`lead_/support_actor/actress`)
-- AI cast pool & seed verified
+### Session 1: Role-system migration → actor/actress + AI cast pool
+### Session 2: Movie/Streaming/Hold/Licensing overhaul + Talent DB redirect picker
+### Session 3: TS cleanup + License renewal + Bidding war + Master Prompt audit
+### Session 4 (this): Per-category nominees + Audience evolution + Trends page
 
-### Session 2 (May 2026): Movie/Streaming/Hold/Licensing overhaul
-- Movie Creator → Talent DB redirect (selection mode + SELECT button)
-- Release Strategy picker (Theatrical/Streaming-only/Hybrid)
-- Streaming-only auto-add to chosen service+tiers; Hybrid no longer auto-adds
-- "On Hold" status when no release date chosen
-- Current Movies page (3 tabs: Now Playing/Coming Soon/On Hold)
-- Streaming licensing of external titles (1/3/5/10 yrs, tier targeting, fee = f(BO×critic×age×years))
-- License expiration in `simulateWeek`
-- Tier content gating now functional (per-movie tier access map, weighted subscriber math)
+## Session 4 — Awards & Trends ✅
+**Per-category Awards (5 cat × 5 nominees + 1 winner per ceremony × 4 ceremonies)**
+- New types: `AwardNomination`, `AwardCategory`, `AwardCeremony` (persisted in `state.awardsLog`)
+- 5 categories: Best Picture, Best Director, Best Writer, Best Leading Performance, Best Supporting Performance
+- Live nominees displayed during the year (before Wk 46 ceremony) via runtime computation; finalised winners stored after ceremony
+- Talent winners get +5 fame and ×1.15 salary
+- Per-talent news headlines: "Eli Ozawa wins Best Leading Performance for Chronicle 4"
+- Year tabs in Awards UI to browse historical ceremonies
 
-### Session 3 (May 2026): TS cleanup + Engagement features + Master Prompt audit
-- ✅ **All preexisting TS errors fixed**: `colorBonus` typed on Movie, `movies.tsx` Brand filter, `hireTalent` returns `accepted`
-- ✅ **License renewal** — `renewLicense(serviceId, movieId, additionalYears)`. 25% discount if renewed before half-life. UI button on each licensed title in streaming detail.
-- ✅ **Bidding War events** — when rival's released hit crosses $200M BO, news event fires once (`m.biddingWarFired` flag). Verified live: "🔥 BIDDING WAR — First Chronicle 2 (Atlas Cinema, $238M BO) is now available to license."
-- ✅ **Master Prompt Gap Analysis** documented in `/app/memory/MASTER_PROMPT_GAP_ANALYSIS.md` (15 sections, ✅/🟡/🔴 status, P0-P2 roadmap)
+**Audience preference evolution**
+- Each year-end (Wk 1 of new year), 60% chance per segment to swap weakest preferred genre for one of last year's top-3 BO genres
+- News event: "📊 Audience trends shift: Action, Thriller, Drama dominated last year — preferences evolving."
+- Snapshots stored in `state.audienceYearlySnapshot` for historical comparison
 
-## Verified
-- TypeScript: **0 errors** in entire codebase ✅
-- Smoke test: 24 weeks simulated, bidding war news fires for rival hits, no console/page errors
+**Trends page (`/trends`)**
+- Genre BO bars per year (last 5 years, top 6 genres each)
+- Lifetime genre totals with % share
+- Current audience demographic cards with preferred genres chips + color resonance dot
+- Preference Evolution panel showing top genres per segment in past years
+- News integration: hit films pull tastes toward their genre
 
-## Backlog (from Master Prompt Gap Analysis — see /app/memory/MASTER_PROMPT_GAP_ANALYSIS.md)
+**Tracking infrastructure**
+- `state.genreYearlyBO: Record<year, Partial<Record<Genre, $M>>>` — populated weekly when movies release
+- `state.audienceYearlySnapshot: Record<year, AudienceSegment[]>` — yearly snapshot
+- `state.awardsLog: AwardCeremony[]` — full historical ceremonies
 
-### P0 — Must-have for "definitive prompt" feel
-1. Per-category awards (leading actor/supporting/director/writer/best picture)
-2. Marketing channels page (newspaper/TV/streaming/billboards × age groups)
-3. AI-to-AI streaming licensing in `simulateWeek`
-4. Negotiation pull-and-push UI with counter-offers
+## Verified (Session 4)
+- TypeScript: **0 errors** ✅
+- Live test: simulated 96 weeks → 2 award ceremonies recorded with Y1/Y2/Y3 tabs functional, 5 categories × 5 nominees + winner per ceremony, audience evolution snapshots showing Y1 vs Y2 preferred genres
+- Trends page renders: $31.6B lifetime BO across 11 genres, Action 18.3%, Thriller 13.3%, etc.
+- No console/page errors
 
-### P1 — Big depth
-5. Regional cinema distribution (Europe/NA/LATAM/Asia/Oceania/Africa, 5-10y deals)
-6. Festivals (French/Asian/LATAM/NA) with indie auctions
-7. Crossovers as shared franchises with shared revenue
-8. Merchandising (independent revenue stream)
-9. External IP licensing (books/games/toys)
+## Backlog (remaining from gap analysis)
+
+### P0 — Still missing for "definitive prompt" feel
+1. Marketing channels page (newspaper/TV/streaming/billboards × age groups)
+2. AI-to-AI streaming licensing in `simulateWeek`
+3. Negotiation pull-and-push UI with counter-offers
+
+### P1 — Big depth additions
+4. Regional cinema distribution (Europe/NA/LATAM/Asia/Oceania/Africa, 5-10y deals)
+5. Festivals (French/Asian/LATAM/NA) with indie auctions
+6. Crossovers as shared franchises with shared revenue
+7. Merchandising (independent revenue stream)
+8. External IP licensing (books/games/toys)
 
 ### P2 — Polish
-10. Audience trend page (evolving genre popularity)
-11. Population ×5 scale multiplier
-12. Reputation history + contract quality tracking
-13. Time-based staff contracts with renewal mechanics
+9. Population ×5 scale multiplier (mentioned in master prompt)
+10. Reputation history + contract quality tracking
+11. Time-based staff contracts with renewal mechanics
+12. Awards Season Mode (campaign investments to boost win probability)
 
-## Files touched (Session 3)
-- `/app/frontend/src/game/types.ts` — `colorBonus?` field, `biddingWarFired?` flag
-- `/app/frontend/src/game/sim.ts` — `renewLicense`, bidding war news event in `simulateWeek`, `colorBonus` null-guard
-- `/app/frontend/src/game/state.tsx` — exposes `renewLicense`; `hireTalent` return type adds `accepted`
-- `/app/frontend/app/streaming/[id].tsx` — Renew (+3y) button per licensed title with early-renew discount badge
-- `/app/frontend/app/movies.tsx` — Brand filter type fix
-- `/app/frontend/app/movie/[id].tsx` — `m.colorBonus` null-guard
-- `/app/memory/MASTER_PROMPT_GAP_ANALYSIS.md` — NEW: full audit doc
+## Files touched (Session 4)
+- `/app/frontend/src/game/types.ts` — `AwardCeremony`, `AwardCategory`, `AwardNomination` types; `awardsLog`, `genreYearlyBO`, `audienceYearlySnapshot` on `GameState`
+- `/app/frontend/src/game/sim.ts` — full per-category awards ceremony in Wk 46; genre BO weekly tracking; year-end audience evolution + snapshot
+- `/app/frontend/app/awards.tsx` — full rewrite with year tabs + 5-category × 5-nominee display
+- `/app/frontend/app/trends.tsx` — NEW page: genre BO history, lifetime totals, audience demographics, preference evolution
+- `/app/frontend/app/dashboard.tsx` — added "Audience & Trends" button
