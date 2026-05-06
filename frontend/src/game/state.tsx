@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { GameState, Talent, Gender, Movie } from './types';
-import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, renewLicense as renewLic, setMovieReleaseDate as setRelDate, holdMovie as holdMov, computeLicenseFee, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs } from './sim';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, renewLicense as renewLic, setMovieReleaseDate as setRelDate, holdMovie as holdMov, setMarketingAllocation as setMktAlloc, computeLicenseFee, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs } from './sim';
 import { GENRES } from './data';
 
 const STORAGE_KEY = 'mooncinema_save_v5';
@@ -95,6 +95,7 @@ type Ctx = {
   renewLicense: (serviceId: string, movieId: string, additionalYears: 1 | 3 | 5 | 10) => { error?: string; fee?: number };
   setMovieReleaseDate: (movieId: string, week: number, year: number) => { error?: string };
   holdMovie: (movieId: string) => { error?: string };
+  setMarketingAllocation: (movieId: string, allocation: Record<string, number>) => { error?: string };
 };
 
 const GameCtx = createContext<Ctx | null>(null);
@@ -284,11 +285,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return { error: r.error };
   }, [state, persist]);
 
+  const setMarketingAllocation = useCallback((movieId: string, allocation: Record<string, number>) => {
+    if (!state) return { error: 'No game.' };
+    const r = setMktAlloc(state, movieId, allocation);
+    if (!r.error) {
+      setStateInner(r.state);
+      persist(r.state);
+    }
+    return { error: r.error };
+  }, [state, persist]);
+
   return (
     <GameCtx.Provider value={{
       state, loading, startNewGame, resetGame, save, setState, simulateWeek, simulateMultiple, createMovie,
       launchStreamingService, updateStreamingService, deleteStreamingService, addMovieToStreaming, removeMovieFromStreaming,
-      hireTalent, fireTalent, licenseMovieToStreaming, renewLicense, setMovieReleaseDate, holdMovie,
+      hireTalent, fireTalent, licenseMovieToStreaming, renewLicense, setMovieReleaseDate, holdMovie, setMarketingAllocation,
     }}>
       {children}
     </GameCtx.Provider>

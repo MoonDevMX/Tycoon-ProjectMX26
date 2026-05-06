@@ -82,6 +82,9 @@ export default function CurrentMovies() {
         </TouchableOpacity>
         {isMine && tab === 'soon' && (
           <View style={{ gap: 4 }}>
+            <TouchableOpacity style={s.actBtn} onPress={() => router.push(`/marketing/${item.id}`)} testID={`marketing-${item.id}`}>
+              <MaterialCommunityIcons name="bullhorn" size={16} color={T.magenta} />
+            </TouchableOpacity>
             <TouchableOpacity style={s.actBtn} onPress={() => setScheduling(item)} testID={`reschedule-${item.id}`}>
               <MaterialCommunityIcons name="calendar-edit" size={18} color={T.cyan} />
             </TouchableOpacity>
@@ -91,10 +94,15 @@ export default function CurrentMovies() {
           </View>
         )}
         {isMine && tab === 'hold' && (
-          <TouchableOpacity style={[s.actBtn, { borderColor: T.green, backgroundColor: T.green + '33' }]} onPress={() => setScheduling(item)} testID={`schedule-${item.id}`}>
-            <MaterialCommunityIcons name="calendar-plus" size={18} color={T.green} />
-            <Text style={[s.actBtnTxt, { color: T.green }]}>Schedule</Text>
-          </TouchableOpacity>
+          <View style={{ gap: 4 }}>
+            <TouchableOpacity style={s.actBtn} onPress={() => router.push(`/marketing/${item.id}`)} testID={`marketing-hold-${item.id}`}>
+              <MaterialCommunityIcons name="bullhorn" size={16} color={T.magenta} />
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.actBtn, { borderColor: T.green, backgroundColor: T.green + '33' }]} onPress={() => setScheduling(item)} testID={`schedule-${item.id}`}>
+              <MaterialCommunityIcons name="calendar-plus" size={18} color={T.green} />
+              <Text style={[s.actBtnTxt, { color: T.green }]}>Schedule</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     );

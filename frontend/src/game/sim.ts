@@ -1,5 +1,6 @@
 import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre } from './types';
 import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs, effectiveSkillFor } from './data';
+import { computeMarketingEfficiency } from './marketing';
 
 export const POST_PRODUCTION_COOLDOWN_WEEKS = 3;
 
@@ -346,6 +347,18 @@ export function deletePlayerStreamingService(state: GameState, serviceId: string
   const services = state.streamingServices.filter(s => s.id !== serviceId);
   const newsLog = [{ week: state.week, year: state.year, text: `${svc.name} shuts down. ${state.player.name} retires the service.` }, ...state.newsLog].slice(0, 100);
   return { state: { ...state, streamingServices: services, movies, newsLog } };
+}
+
+// Set marketing allocation for a movie. Total allocation cannot exceed movie.marketingBudget.
+export function setMarketingAllocation(state: GameState, movieId: string, allocation: Record<string, number>): { state: GameState; error?: string } {
+  const movie = state.movies.find(m => m.id === movieId);
+  if (!movie) return { state, error: 'Movie not found.' };
+  if (movie.studioId !== state.player.id) return { state, error: 'Not your movie.' };
+  if (movie.status === 'released') return { state, error: 'Movie already released.' };
+  const total = Object.values(allocation).reduce((a, b) => a + (b || 0), 0);
+  if (total > movie.marketingBudget + 0.01) return { state, error: `Allocation $${total.toFixed(1)}M exceeds budget $${movie.marketingBudget}M.` };
+  const movies = state.movies.map(m => m.id === movieId ? { ...m, marketingAllocation: { ...allocation } } : m);
+  return { state: { ...state, movies } };
 }
 
 // Renew an existing license — must be done before expiry. Renewal fee discounted 25% if renewed before half-life.
@@ -894,10 +907,11 @@ export function simulateWeek(state: GameState): GameState {
           m.holidayBonus = +((holiday.mult - 1) * 100).toFixed(1);
         }
         const marketingMult = 0.55 + Math.min(2.2, m.marketingBudget / 25);
+        const marketingEff = computeMarketingEfficiency(m.marketingAllocation, state.audience);
         const fameMult = 0.7 + (avgCastFame / 100) * 0.7;
         const criticMult = m.criticScore >= 90 ? 1.6 : m.criticScore >= 80 ? 1.3 : m.criticScore >= 70 ? 1.05 : m.criticScore >= 55 ? 0.8 : 0.5;
         const isStreamingExclusive = m.releaseStrategy === 'streaming';
-        const opening = isStreamingExclusive ? 0 : (40 + Math.random() * 30) * marketingMult * fameMult * criticMult * franchiseMult * fit * (1 + chemBonus) * holidayMult;
+        const opening = isStreamingExclusive ? 0 : (40 + Math.random() * 30) * marketingMult * marketingEff * fameMult * criticMult * franchiseMult * fit * (1 + chemBonus) * holidayMult;
         const openingB = +(opening / 1000).toFixed(4);
         m.weeklyBO.push(openingB);
         m.boxOffice = openingB;

@@ -150,6 +150,7 @@ export interface Movie {
   cast: { talentId: string; role: CastRole; dealType: DealType; contractKind: ContractKind; salary: number; boPercent: number; roleName?: string; roleDescription?: string }[];
   budget: number;
   marketingBudget: number;
+  marketingAllocation?: Record<string, number>; // channelKey → $M allocated
   weeksToRelease: number;
   status: MovieStatus;
   criticScore: number;

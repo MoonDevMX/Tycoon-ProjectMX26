@@ -5,72 +5,73 @@ Continuation of `MoonDevMX/Tycoon-ProjectMX26` (branch **v9**) — React Native 
 
 ## Architecture
 - Expo Router · TypeScript strict (0 errors) · AsyncStorage save (`mooncinema_save_v5`)
-- Game logic in `/app/frontend/src/game/{types,data,sim,state,draft}.ts(x)`
-- `MovieDraftProvider` wraps app for cross-screen movie creation state
-- Web preview via Metro on port 3000
+- Game logic in `/app/frontend/src/game/{types,data,sim,state,draft,marketing}.ts(x)`
+- `MovieDraftProvider` for cross-screen movie creation state
 
 ## Sessions
+- **S1**: Role-system migration → actor/actress
+- **S2**: Movie/Streaming/Hold/Licensing overhaul + Talent DB redirect picker
+- **S3**: TS cleanup + License renewal + Bidding war + Master Prompt audit
+- **S4**: Per-category nominees + Audience evolution + Trends page
+- **S5** (this): Marketing channels page
 
-### Session 1: Role-system migration → actor/actress + AI cast pool
-### Session 2: Movie/Streaming/Hold/Licensing overhaul + Talent DB redirect picker
-### Session 3: TS cleanup + License renewal + Bidding war + Master Prompt audit
-### Session 4 (this): Per-category nominees + Audience evolution + Trends page
+## Session 5 — Marketing channels ✅
+**12 marketing channels with age-band reach**
+- Newspapers, Magazines, Network TV, Cable TV, Own Streaming, Trailers (Tiny/Mid/Big theaters), Billboards, Radio, Internet & Social, Promotions
+- Each channel has reach values for 4 age bands (18-29, 30-39, 40-59, 60+) and a cost-efficiency multiplier
+- Internet & Social: highest reach for young; Newspapers: best for senior; Network TV: mass; Own Streaming: free + high efficiency
 
-## Session 4 — Awards & Trends ✅
-**Per-category Awards (5 cat × 5 nominees + 1 winner per ceremony × 4 ceremonies)**
-- New types: `AwardNomination`, `AwardCategory`, `AwardCeremony` (persisted in `state.awardsLog`)
-- 5 categories: Best Picture, Best Director, Best Writer, Best Leading Performance, Best Supporting Performance
-- Live nominees displayed during the year (before Wk 46 ceremony) via runtime computation; finalised winners stored after ceremony
-- Talent winners get +5 fame and ×1.15 salary
-- Per-talent news headlines: "Eli Ozawa wins Best Leading Performance for Chronicle 4"
-- Year tabs in Awards UI to browse historical ceremonies
+**Marketing Plan UI (`/marketing/[movieId]`)**
+- Per-movie allocation page: split `marketingBudget` across 12 channels with +/- $1M buttons
+- Live-computed Efficiency multiplier (0.85..1.15× opening BO) based on alloc match to audience age composition
+- Reach by Age Band visualisation (4 bars showing achieved reach per age cohort)
+- Per-channel mini-pills showing reach intensity per age band
+- Auto-suggest sane defaults (TV/Cable/Internet/Trailers/Billboards/Radio split) when first opened
+- Save button persists `Movie.marketingAllocation`
 
-**Audience preference evolution**
-- Each year-end (Wk 1 of new year), 60% chance per segment to swap weakest preferred genre for one of last year's top-3 BO genres
-- News event: "📊 Audience trends shift: Action, Thriller, Drama dominated last year — preferences evolving."
-- Snapshots stored in `state.audienceYearlySnapshot` for historical comparison
+**Effect on simulation**
+- New helper `computeMarketingEfficiency(allocation, audience)` returns multiplier 0.85-1.15
+- Applied to opening BO formula in `simulateWeek` alongside existing marketing budget multiplier
+- Higher efficiency when allocation matches the audience age mix (e.g., young-skewed audience + Internet/Big Trailers spend)
 
-**Trends page (`/trends`)**
-- Genre BO bars per year (last 5 years, top 6 genres each)
-- Lifetime genre totals with % share
-- Current audience demographic cards with preferred genres chips + color resonance dot
-- Preference Evolution panel showing top genres per segment in past years
-- News integration: hit films pull tastes toward their genre
+**Integration**
+- "Marketing" button (megaphone icon) in `current-movies.tsx` for both "Coming Soon" and "On Hold" tabs (player movies only)
+- New `setMarketingAllocation(movieId, allocation)` exposed via `useGame()`
 
-**Tracking infrastructure**
-- `state.genreYearlyBO: Record<year, Partial<Record<Genre, $M>>>` — populated weekly when movies release
-- `state.audienceYearlySnapshot: Record<year, AudienceSegment[]>` — yearly snapshot
-- `state.awardsLog: AwardCeremony[]` — full historical ceremonies
+**Bug fix during dev**
+- React hook ordering bug fixed: moved `useMemo` BEFORE conditional return to comply with rules of hooks
 
-## Verified (Session 4)
+## Verified (Session 5)
 - TypeScript: **0 errors** ✅
-- Live test: simulated 96 weeks → 2 award ceremonies recorded with Y1/Y2/Y3 tabs functional, 5 categories × 5 nominees + winner per ceremony, audience evolution snapshots showing Y1 vs Y2 preferred genres
-- Trends page renders: $31.6B lifetime BO across 11 genres, Action 18.3%, Thriller 13.3%, etc.
-- No console/page errors
+- Live test: marketing page renders for Fallen Twilight: Origins with $42M budget, 12 channels visible, age band reach computed correctly, efficiency tracking
+- No console/page errors after hook fix
 
-## Backlog (remaining from gap analysis)
+## Remaining Backlog
 
-### P0 — Still missing for "definitive prompt" feel
-1. Marketing channels page (newspaper/TV/streaming/billboards × age groups)
-2. AI-to-AI streaming licensing in `simulateWeek`
-3. Negotiation pull-and-push UI with counter-offers
+### P0 (master prompt)
+1. ~~Per-category awards~~ ✅
+2. ~~Audience evolution~~ ✅
+3. ~~Trends page~~ ✅
+4. ~~Marketing channels~~ ✅
+5. AI-to-AI streaming licensing in `simulateWeek`
+6. Negotiation pull-and-push UI with counter-offers
 
-### P1 — Big depth additions
-4. Regional cinema distribution (Europe/NA/LATAM/Asia/Oceania/Africa, 5-10y deals)
-5. Festivals (French/Asian/LATAM/NA) with indie auctions
-6. Crossovers as shared franchises with shared revenue
-7. Merchandising (independent revenue stream)
-8. External IP licensing (books/games/toys)
+### P1
+7. Regional cinema distribution (Europe/NA/LATAM/Asia/Oceania/Africa, 5-10y deals)
+8. Festivals (French/Asian/LATAM/NA) with indie auctions
+9. Crossovers as shared franchises with shared revenue
+10. Merchandising (independent revenue stream)
+11. External IP licensing (books/games/toys)
 
-### P2 — Polish
-9. Population ×5 scale multiplier (mentioned in master prompt)
-10. Reputation history + contract quality tracking
-11. Time-based staff contracts with renewal mechanics
-12. Awards Season Mode (campaign investments to boost win probability)
+### P2
+12. Population ×5 scale multiplier
+13. Reputation history + contract quality tracking
+14. Awards Season Mode (campaign investments)
 
-## Files touched (Session 4)
-- `/app/frontend/src/game/types.ts` — `AwardCeremony`, `AwardCategory`, `AwardNomination` types; `awardsLog`, `genreYearlyBO`, `audienceYearlySnapshot` on `GameState`
-- `/app/frontend/src/game/sim.ts` — full per-category awards ceremony in Wk 46; genre BO weekly tracking; year-end audience evolution + snapshot
-- `/app/frontend/app/awards.tsx` — full rewrite with year tabs + 5-category × 5-nominee display
-- `/app/frontend/app/trends.tsx` — NEW page: genre BO history, lifetime totals, audience demographics, preference evolution
-- `/app/frontend/app/dashboard.tsx` — added "Audience & Trends" button
+## Files touched (Session 5)
+- `/app/frontend/src/game/types.ts` — `marketingAllocation?: Record<string, number>` on Movie
+- `/app/frontend/src/game/marketing.ts` — NEW: 12 channels, age band reach, efficiency calc
+- `/app/frontend/src/game/sim.ts` — efficiency multiplier in opening BO; `setMarketingAllocation`
+- `/app/frontend/src/game/state.tsx` — exposes `setMarketingAllocation`
+- `/app/frontend/app/marketing/[movieId].tsx` — NEW: full marketing plan UI with reach visualisation
+- `/app/frontend/app/current-movies.tsx` — Marketing button per movie row
